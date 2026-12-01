@@ -36,6 +36,8 @@ function getCtor(): SpeechCtor | null {
 export interface SpeechState {
   supported: boolean;
   listening: boolean;
+  /** 非用户手动停止导致的中断（如静音、网络波动），需要提示用户继续。 */
+  paused: boolean;
   interim: string;
   error: string | null;
   start: () => void;
@@ -50,14 +52,18 @@ export interface SpeechState {
 export function useSpeech(onFinal: (text: string) => void, lang: 'zh' | 'en' = 'zh'): SpeechState {
   const ctor = useMemo(getCtor, []);
   const [listening, setListening] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [interim, setInterim] = useState('');
   const [error, setError] = useState<string | null>(null);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
+  const manualStopRef = useRef(false);
+  const erroredRef = useRef(false);
   const finalRef = useRef(onFinal);
   finalRef.current = onFinal;
 
   useEffect(() => {
     return () => {
+      manualStopRef.current = true;
       try {
         recRef.current?.abort();
       } catch {
@@ -97,6 +103,8 @@ export function useSpeech(onFinal: (text: string) => void, lang: 'zh' | 'en' = '
       }
     };
     rec.onerror = (e) => {
+      erroredRef.current = true;
+      setPaused(false);
       const msg =
         e.error === 'not-allowed'
           ? '麦克风权限被拒绝，请在浏览器地址栏允许麦克风后重试'
@@ -107,9 +115,16 @@ export function useSpeech(onFinal: (text: string) => void, lang: 'zh' | 'en' = '
       setListening(false);
     };
     rec.onend = () => {
+      // 重启时旧实例的 onend 会晚到，不能把新会话误标为已暂停。
+      if (recRef.current !== rec) return;
       setListening(false);
       setInterim('');
+      // 手动停止或报错时不提示；其余中断（静音、网络波动）明确告知可继续。
+      if (!manualStopRef.current && !erroredRef.current) setPaused(true);
     };
+    manualStopRef.current = false;
+    erroredRef.current = false;
+    setPaused(false);
     try {
       rec.start();
       recRef.current = rec;
@@ -122,6 +137,8 @@ export function useSpeech(onFinal: (text: string) => void, lang: 'zh' | 'en' = '
   }, [ctor, lang]);
 
   const stop = useCallback(() => {
+    manualStopRef.current = true;
+    setPaused(false);
     try {
       recRef.current?.stop();
     } catch {
@@ -130,7 +147,10 @@ export function useSpeech(onFinal: (text: string) => void, lang: 'zh' | 'en' = '
     setListening(false);
   }, []);
 
-  const reset = useCallback(() => setError(null), []);
+  const reset = useCallback(() => {
+    setError(null);
+    setPaused(false);
+  }, []);
 
-  return { supported: !!ctor, listening, interim, error, start, stop, reset };
+  return { supported: !!ctor, listening, paused, interim, error, start, stop, reset };
 }

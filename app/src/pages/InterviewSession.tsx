@@ -155,6 +155,8 @@ export function InterviewSession() {
     setTimedOutEmpty(false);
     timeoutRef.current = null;
     tts.stop();
+    speech.stop();
+    speech.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTurn?.id]);
 
@@ -184,6 +186,7 @@ export function InterviewSession() {
     const submittedTurnId = activeTurn.id;
     const key = draftKey(ivId, submittedTurnId);
     tts.stop();
+    speech.stop();
     setSubmitting(true);
     setSubmitStart(Date.now());
     setSubmitError(null);
@@ -227,6 +230,7 @@ export function InterviewSession() {
     if (!activeTurn || skipping || submitting) return;
     const skippedTurnId = activeTurn.id;
     tts.stop();
+    speech.stop();
     setSkipping(true);
     setSkipStart(Date.now());
     setSubmitError(null);
@@ -582,6 +586,14 @@ export function InterviewSession() {
                 )}
                 {draftRestored && !submitting && (
                   <Callout tone="info">已恢复上次未提交的草稿；提交成功后会自动清除。</Callout>
+                )}
+                {speech.paused && !speech.listening && (
+                  <Callout tone="warn">
+                    语音识别已暂停（可能是静音或网络波动）。{' '}
+                    <Button size="sm" variant="ghost" onClick={speech.start}>
+                      点击继续
+                    </Button>
+                  </Callout>
                 )}
                 {speech.error && <Callout tone="warn">{speech.error}</Callout>}
                 {skipping && (

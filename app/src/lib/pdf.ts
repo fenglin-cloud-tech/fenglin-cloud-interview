@@ -18,6 +18,7 @@ export interface PdfParseResult {
 
 const TEXT_THRESHOLD = 200; // 去掉空白后的字符数
 const MAX_PAGES = 3;
+const MAX_TEXT_PAGES = 20; // 超过即停止解析，避免遍历几十页
 const RENDER_SCALE = 1.2;
 
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
@@ -39,6 +40,11 @@ export async function parsePdf(file: File): Promise<PdfParseResult> {
   const data = new Uint8Array(await file.arrayBuffer());
   const doc = await pdfjs.getDocument({ data }).promise;
   try {
+    if (doc.numPages > MAX_TEXT_PAGES) {
+      throw new Error(
+        `这份 PDF 共 ${doc.numPages} 页，超过 ${MAX_TEXT_PAGES} 页上限；请拆分为只包含简历正文的 PDF 后重试。`,
+      );
+    }
     const pageTexts: string[] = [];
     for (let n = 1; n <= doc.numPages; n += 1) {
       const page = await doc.getPage(n);
