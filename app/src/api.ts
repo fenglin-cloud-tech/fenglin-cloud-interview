@@ -459,7 +459,13 @@ export const api = {
       meta?: LlmMeta;
       error?: { code: string; message: string; detail?: string };
     }>(`/ai/suggestions/${jobId}`),
-  jdMatch: (body: { resumeText: string; jd: string; resumeId?: number | null; jobId?: number | null }) =>
+  jdMatch: (body: {
+    resumeText: string;
+    jd: string;
+    resumeId?: number | null;
+    jobId?: number | null;
+    language?: 'zh' | 'en';
+  }) =>
     post<{ result: JdMatchResult; meta: LlmMeta; savedId: number | null }>('/ai/jd-match', body),
   jdAnalyses: (resumeId?: number | null, cursor?: number | null, limit?: number) => {
     const sp = new URLSearchParams();

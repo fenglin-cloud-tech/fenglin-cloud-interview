@@ -41,6 +41,14 @@ const STATUS_LABEL: Record<string, string> = {
   missing: '缺失',
 };
 
+/** P4 批次 C：与后端同一套判定规则，让界面默认语言跟 JD 一致。 */
+function detectJdLanguage(text: string): 'zh' | 'en' {
+  const cjk = (text.match(/[\u3400-\u9fff]/g) || []).length;
+  const latin = (text.match(/[A-Za-z]/g) || []).length;
+  if (!latin) return 'zh';
+  return cjk / (cjk + latin) >= 0.3 ? 'zh' : 'en';
+}
+
 /** 建议任务进度存 sessionStorage：刷新页面后仍能接着轮询（任务本身已落库）。 */
 const SUGGESTION_STORAGE_KEY = 'fenglin:suggestion-job';
 const SUGGESTION_MAX_AGE_MS = 9 * 60 * 1000;
@@ -65,6 +73,9 @@ export function Optimize() {
   const [jobTitle, setJobTitle] = useState(activeJob?.title ?? '');
   const [resumeText, setResumeText] = useState(activeResume?.content ?? '');
   const [jd, setJd] = useState(activeJob?.jd ?? '');
+  // 语言切换只作用于本次 JD 匹配，和面试页的中英文选择一样是页面内状态。
+  const [jdLang, setJdLang] = useState<'zh' | 'en'>(() => detectJdLanguage(activeJob?.jd ?? ''));
+  const [jdLangManual, setJdLangManual] = useState(false);
   const [tab, setTab] = useState('advice');
 
   const [sugLoading, setSugLoading] = useState(false);
@@ -294,7 +305,7 @@ export function Optimize() {
     setMatchStart(Date.now());
     setMatchError(null);
     try {
-      const { result, meta, savedId } = await api.jdMatch({ resumeText, jd, resumeId, jobId });
+      const { result, meta, savedId } = await api.jdMatch({ resumeText, jd, resumeId, jobId, language: jdLang });
       setMatch(result);
       setMatchMeta(meta);
       if (savedId) {
@@ -445,8 +456,49 @@ export function Optimize() {
             <Field label="岗位名称（可手填）">
               <input className="input" value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder="例如：Java 后端实习" />
             </Field>
-            <Field label="JD 原文" counter={<span>{jd.replace(/\s/g, '').length} 字</span>} hint="建议包含「岗位职责」和「任职要求」两部分。">
-              <textarea className="textarea" rows={8} value={jd} onChange={(e) => setJd(e.target.value)} placeholder="把招聘启事整段粘进来…" />
+            <div className="row gap-8 wrap" style={{ marginBottom: 8 }}>
+              <div className="seg" role="group" aria-label="JD 语言">
+                <button
+                  type="button"
+                  className={jdLang === 'zh' ? 'on' : ''}
+                  aria-pressed={jdLang === 'zh'}
+                  onClick={() => {
+                    setJdLang('zh');
+                    setJdLangManual(true);
+                  }}
+                >
+                  中文 JD
+                </button>
+                <button
+                  type="button"
+                  className={jdLang === 'en' ? 'on' : ''}
+                  aria-pressed={jdLang === 'en'}
+                  onClick={() => {
+                    setJdLang('en');
+                    setJdLangManual(true);
+                  }}
+                >
+                  English JD
+                </button>
+              </div>
+              {jdLang === 'en' && <Chip tone="ink">英文 JD · 结果用英文输出</Chip>}
+            </div>
+            <Field
+              label="JD 原文"
+              counter={<span>{jd.replace(/\s/g, '').length} 字</span>}
+              hint="建议包含「岗位职责」和「任职要求」两部分；粘贴英文 JD 会自动切到英文输出，也可手动切换。"
+            >
+              <textarea
+                className="textarea"
+                rows={8}
+                value={jd}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setJd(next);
+                  if (!jdLangManual) setJdLang(detectJdLanguage(next));
+                }}
+                placeholder="把招聘启事整段粘进来…"
+              />
             </Field>
           </div>
 
@@ -634,6 +686,7 @@ export function Optimize() {
               title="匹配结果"
               extra={
                 <span className="row gap-8">
+                  {jdLang === 'en' && <Chip tone="ink">英文 JD</Chip>}
                   <SourceBadge source={matchMeta?.source} note={matchMeta?.note} />
                   <CopyButton
                     label="复制结论"

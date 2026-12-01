@@ -17,6 +17,7 @@ import type { JdMatchResult, SuggestionResult } from '../schemas.js';
 import {
   iteratePrompt,
   jdMatchPrompt,
+  detectJdLanguage,
   polishPrompt,
   resumeImagePrompt,
   reviewCoachPrompt,
@@ -92,10 +93,13 @@ aiRouter.post(
   ah(async (req, res) => {
     const resumeText = requireText(req.body?.resumeText, '简历内容');
     const jd = requireText(req.body?.jd, 'JD 内容', 30);
+    // P4 批次 C：显式传 language 时以用户选择为准，否则按 JD 语言自动判定。
+    const language: 'zh' | 'en' =
+      req.body?.language === 'en' ? 'en' : req.body?.language === 'zh' ? 'zh' : detectJdLanguage(jd);
     let result: JdMatchResult;
     let meta: LlmMeta;
     try {
-      const out = await chatJSON(jdMatchSchema, jdMatchPrompt(resumeText, jd), {
+      const out = await chatJSON(jdMatchSchema, jdMatchPrompt(resumeText, jd, language), {
         tag: 'jd-match',
         temperature: 0.3,
         maxTokens: 2200,
@@ -104,7 +108,7 @@ aiRouter.post(
       meta = out.meta;
     } catch (err) {
       const e = err as LlmError;
-      const local = localJdMatch(resumeText, jd);
+      const local = localJdMatch(resumeText, jd, language);
       result = local;
       meta = { source: 'local', note: `模型不可用（${e.code || 'ERROR'}），已改用本地关键词比对` };
     }

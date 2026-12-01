@@ -75,7 +75,52 @@ ${resumeText}
   ];
 }
 
-export function jdMatchPrompt(resumeText: string, jd: string): ChatMsg[] {
+/**
+ * P4 批次 C：按 JD 的中日韩字符占比判定语言。
+ * 纯英文 JD（含少量中文标点）走英文分支；中英混排仍以中文为主时保持原提示词。
+ */
+export function detectJdLanguage(jd: string): InterviewLanguage {
+  const cjk = (jd.match(/[\u3400-\u9fff]/g) || []).length;
+  const latin = (jd.match(/[A-Za-z]/g) || []).length;
+  if (!latin) return 'zh';
+  return cjk / (cjk + latin) >= 0.3 ? 'zh' : 'en';
+}
+
+export function jdMatchPrompt(resumeText: string, jd: string, language: InterviewLanguage = 'zh'): ChatMsg[] {
+  if (language === 'en') {
+    return [
+      { role: 'system', content: `${BASE_EN}\nYou diagnose how well a resume matches a job description.${JSON_ONLY_EN}` },
+      {
+        role: 'user',
+        content: `[Job description]
+"""
+${jd}
+"""
+
+[Resume]
+"""
+${resumeText}
+"""
+
+Please:
+1. Extract 6-10 key requirements from the JD (skills, experience, qualities). For each, mark how the resume covers it: covered / partial / missing, with resume evidence or what is missing.
+2. Compute a match score (integer 0-100) that is explainable by the coverage; do not inflate it.
+3. List missing keywords (present in the JD, absent from the resume).
+4. Give 3-5 concrete actions to close the gaps.
+
+Respond in English and output exactly this JSON:
+{
+  "score": 72,
+  "verdict": "One-sentence conclusion, e.g. Solid keyword coverage, but project outcomes are not quantified.",
+  "covered": [
+    { "requirement": "requirement from the JD", "status": "covered|partial|missing", "evidence": "matching evidence in the resume, or what is missing" }
+  ],
+  "missingKeywords": ["keyword 1", "keyword 2"],
+  "actions": ["action 1", "action 2"]
+}`,
+      },
+    ];
+  }
   return [
     { role: 'system', content: `${BASE}\n你负责做简历与 JD 的匹配度诊断。${JSON_ONLY}` },
     {

@@ -68,16 +68,23 @@ export function localSkillTags(jd: string): { skill: string; weight: number }[] 
   return scored.slice(0, 20).map((s) => ({ skill: s.skill, weight: Math.max(1, s.weight) }));
 }
 
-export function localJdMatch(resumeText: string, jd: string): JdMatchResult {
+export function localJdMatch(resumeText: string, jd: string, language: 'zh' | 'en' = 'zh'): JdMatchResult {
+  const en = language === 'en';
   const reqs = extractRequirements(jd);
   const resumeNorm = norm(resumeText);
   if (!reqs.length) {
     return {
       score: 0,
-      verdict: 'JD 有效信息太少，无法做关键词比较；请补充更完整的岗位描述。',
+      verdict: en
+        ? 'The JD contains too little comparable information for keyword matching; add a fuller job description.'
+        : 'JD 有效信息太少，无法做关键词比较；请补充更完整的岗位描述。',
       covered: [],
       missingKeywords: [],
-      actions: ['粘贴包含「岗位职责 / 任职要求」的完整 JD 后重试。'],
+      actions: [
+        en
+          ? 'Paste a complete JD with responsibilities and requirements, then retry.'
+          : '粘贴包含「岗位职责 / 任职要求」的完整 JD 后重试。',
+      ],
     };
   }
   let credit = 0;
@@ -88,30 +95,53 @@ export function localJdMatch(resumeText: string, jd: string): JdMatchResult {
     const hitParts = parts.filter((p) => resumeNorm.includes(p)).length;
     if (direct || (parts.length > 1 && hitParts === parts.length)) {
       credit += 1;
-      return { requirement: req, status: 'covered' as const, evidence: '简历中出现同义/同名关键词' };
+      return {
+        requirement: req,
+        status: 'covered' as const,
+        evidence: en ? 'Same or synonymous keyword found in the resume' : '简历中出现同义/同名关键词',
+      };
     }
     if (hitParts > 0) {
       credit += 0.5;
-      return { requirement: req, status: 'partial' as const, evidence: `仅覆盖其中 ${hitParts}/${parts.length} 个要点` };
+      return {
+        requirement: req,
+        status: 'partial' as const,
+        evidence: en ? `Covers ${hitParts}/${parts.length} of the listed items` : `仅覆盖其中 ${hitParts}/${parts.length} 个要点`,
+      };
     }
-    return { requirement: req, status: 'missing' as const, evidence: '简历中未检索到对应关键词' };
+    return {
+      requirement: req,
+      status: 'missing' as const,
+      evidence: en ? 'No matching keyword found in the resume' : '简历中未检索到对应关键词',
+    };
   });
   const score = Math.round((credit / reqs.length) * 100);
   return {
     score,
-    verdict:
-      score >= 75
+    verdict: en
+      ? score >= 75
+        ? 'Good keyword coverage; focus on turning covered abilities into quantified results.'
+        : score >= 45
+          ? 'Basic match with clear gaps; close the missing items first.'
+          : 'Low match: resume keywords are disconnected from the JD and some sections need rewriting.'
+      : score >= 75
         ? '关键词覆盖较好，重点是把覆盖到的能力写出结果。'
         : score >= 45
           ? '基础匹配，但存在明显缺失项，建议按缺失清单补齐。'
           : '匹配度偏低，简历关键词与 JD 脱节，需要重写部分板块。',
     covered,
     missingKeywords: covered.filter((c) => c.status === 'missing').map((c) => c.requirement),
-    actions: [
-      '把缺失关键词对应到真实经历上，写进项目或技能板块，不要只堆词。',
-      '每条项目经历补一句结果数据（规模、提升幅度、耗时）。',
-      '优先保证 JD 前三条要求的可见度。',
-    ],
+    actions: en
+      ? [
+          'Map each missing keyword to a real experience and put it in the project or skills section; do not just stack keywords.',
+          'Add one outcome metric to every project bullet (scale, improvement, duration).',
+          'Make the first three JD requirements clearly visible.',
+        ]
+      : [
+          '把缺失关键词对应到真实经历上，写进项目或技能板块，不要只堆词。',
+          '每条项目经历补一句结果数据（规模、提升幅度、耗时）。',
+          '优先保证 JD 前三条要求的可见度。',
+        ],
   };
 }
 
