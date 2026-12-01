@@ -4,6 +4,7 @@ import { api, ApiError } from '../api';
 import { useApp } from '../state';
 import type { BankItem, InterviewListItem } from '../types';
 import { ROUND_LABEL, formatDateTime, relativeTime } from '../lib/format';
+import { detectTextLanguage } from '../lib/lang';
 import {
   Button,
   Callout,
@@ -49,7 +50,9 @@ export function Interviews() {
   const [resumeId, setResumeId] = useState<number | null>(null);
   const [jobId, setJobId] = useState<number | null>(null);
   const [mode, setMode] = useState<'resume' | 'bank' | 'common' | 'mixed'>('resume');
-  const [language, setLanguage] = useState<'zh' | 'en'>('zh');
+  // 从英文简历进入（?lang=en）时直接选中英文面试；用户手动切换后不再自动改。
+  const [language, setLanguage] = useState<'zh' | 'en'>(params.get('lang') === 'en' ? 'en' : 'zh');
+  const [languageTouched, setLanguageTouched] = useState(false);
   const [preset, setPreset] = useState<'standard' | 'hr' | 'stress' | 'behavioral'>('standard');
   const [direction, setDirection] = useState('backend');
   const [common, setCommon] = useState<Awaited<ReturnType<typeof api.commonQuestions>> | null>(null);
@@ -92,8 +95,23 @@ export function Interviews() {
     if (resumeId !== null || resumes.length === 0) return;
     const rid = params.get('resumeId');
     const r = (rid ? resumes.find((x) => x.id === Number(rid)) : null) || activeResume || resumes[0];
-    if (r) setResumeId(r.id);
-  }, [resumes, activeResume, params, resumeId]);
+    if (r) {
+      setResumeId(r.id);
+      if (!languageTouched) {
+        const forced = params.get('lang');
+        setLanguage(forced === 'en' || forced === 'zh' ? forced : detectTextLanguage(r.content));
+      }
+    }
+  }, [resumes, activeResume, params, resumeId, languageTouched]);
+
+  /** 换简历时，未手动选过语言就跟简历语言走。 */
+  const pickResume = (id: number | null) => {
+    setResumeId(id);
+    if (!languageTouched) {
+      const r = resumes.find((x) => x.id === id);
+      if (r) setLanguage(detectTextLanguage(r.content));
+    }
+  };
 
   useEffect(() => {
     if (jobId !== null || jobs.length === 0) return;
@@ -169,7 +187,7 @@ export function Interviews() {
         <Card className="setup-card" title="新建面试" subtitle="选简历 → 选岗位 → 开始。岗位可留空，题目会更通用。">
           <div className="form-row">
             <Field label="使用简历" required>
-              <select className="input" value={resumeId ?? ''} onChange={(e) => setResumeId(e.target.value ? Number(e.target.value) : null)}>
+              <select className="input" value={resumeId ?? ''} onChange={(e) => pickResume(e.target.value ? Number(e.target.value) : null)}>
                 <option value="">请选择</option>
                 {resumes.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -194,7 +212,10 @@ export function Interviews() {
             <button
               className={language === 'zh' ? 'on' : ''}
               aria-pressed={language === 'zh'}
-              onClick={() => setLanguage('zh')}
+              onClick={() => {
+                setLanguage('zh');
+                setLanguageTouched(true);
+              }}
             >
               中文面试
             </button>
@@ -203,6 +224,7 @@ export function Interviews() {
               aria-pressed={language === 'en'}
               onClick={() => {
                 setLanguage('en');
+                setLanguageTouched(true);
                 if (mode !== 'resume') setMode('resume');
               }}
             >
@@ -418,6 +440,9 @@ export function Interviews() {
                       <span className="iv-score">{iv.overall_score ?? '—'} 分</span>
                       <Button size="sm" onClick={() => navigate(`/interviews/${iv.id}/report`)}>
                         报告
+                      </Button>
+                      <Button size="sm" variant="quiet" onClick={() => navigate(`/interviews/${iv.id}/transcript`)}>
+                        逐字稿
                       </Button>
                     </>
                   ) : (

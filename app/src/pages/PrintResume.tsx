@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import type { Resume } from '../types';
 import { renderMarkdown } from '../lib/markdown';
+import { isEnglishText } from '../lib/lang';
 
 /** 简历打印视图：A4 版式，浏览器「另存为 PDF」即得到 PDF。 */
 export function PrintResume() {
@@ -35,23 +36,25 @@ export function PrintResume() {
     return () => clearTimeout(timer);
   }, [resume, params]);
 
+  const en = !!resume && isEnglishText(resume.content);
+
   return (
     <div className="print-page">
       <div className="print-actions">
         <button type="button" className="btn btn-ink" onClick={() => window.print()}>
-          打印 / 另存为 PDF
+          {en ? 'Print / Save as PDF' : '打印 / 另存为 PDF'}
         </button>
         <a className="btn btn-ghost" href={`/resumes`}>
-          返回简历库
+          {en ? 'Back to resumes' : '返回简历库'}
         </a>
       </div>
       <article className="print-sheet">
         <div className="print-head">
           <span className="print-brand">
             <img src="/brand/logo.png" alt="丰麟云面" />
-            丰麟云面 · 简历
+            {en ? 'Fenglin Cloud Interview · Resume' : '丰麟云面 · 简历'}
           </span>
-          <span>{new Date().toLocaleDateString('zh-CN')}</span>
+          <span>{new Date().toLocaleDateString(en ? 'en-US' : 'zh-CN')}</span>
         </div>
         {error && <p className="print-error">{error}</p>}
         {!error && !resume && <p className="print-muted">正在加载…</p>}

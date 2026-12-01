@@ -234,6 +234,9 @@ export function InterviewReport() {
             <Button variant="quiet" onClick={() => void makeReview(true)} disabled={creatingReview}>
               含追问一起生成
             </Button>
+            <Button variant="quiet" onClick={() => navigate(`/interviews/${ivId}/transcript`)}>
+              查看逐字稿
+            </Button>
             <Button onClick={() => navigate('/bank')}>去题库</Button>
             <Button variant="quiet" onClick={() => navigate('/interviews')}>
               再来一场

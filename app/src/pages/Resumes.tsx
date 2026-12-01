@@ -4,6 +4,7 @@ import { api, ApiError } from '../api';
 import { useApp } from '../state';
 import type { Resume } from '../types';
 import { formatDateTime } from '../lib/format';
+import { detectTextLanguage, isEnglishText } from '../lib/lang';
 import { ResumeCheckPanel } from '../components/ResumeCheckPanel';
 import { Button, Card, Chip, EmptyState, ErrorState, Field, Modal, PageHeader, PageSkeleton } from '../components/ui';
 
@@ -12,6 +13,24 @@ const SOURCE_LABEL: Record<string, string> = {
   template: '模板生成',
   ai: 'AI 修改',
 };
+
+/** 英文简历骨架：只在正文为空时写入，不覆盖已有内容。 */
+const EN_TEMPLATE = `# Your Name
+
+## Contact
+- Email · Phone · City
+- LinkedIn / GitHub (optional)
+
+## Education
+- University · Major · Degree · Graduation year
+
+## Projects
+### Project Name (Role)
+- What you built, how you built it, and the measurable result.
+
+## Skills
+- Java / Spring Boot / MySQL / Redis
+`;
 
 export function Resumes() {
   const navigate = useNavigate();
@@ -23,6 +42,7 @@ export function Resumes() {
   const [confirming, setConfirming] = useState<Resume | null>(null);
   const [checking, setChecking] = useState<Resume | null>(null);
   const [form, setForm] = useState({ title: '', content: '', jobId: '' });
+  const [formLang, setFormLang] = useState<'zh' | 'en'>('zh');
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -59,13 +79,21 @@ export function Resumes() {
 
   const openCreate = () => {
     setForm({ title: '', content: '', jobId: '' });
+    setFormLang('zh');
     setEditing(null);
     setCreating(true);
   };
   const openEdit = (r: Resume) => {
     setForm({ title: r.title, content: r.content, jobId: r.job_id ? String(r.job_id) : '' });
+    setFormLang(detectTextLanguage(r.content));
     setEditing(r);
     setCreating(true);
+  };
+  const switchFormLang = (lang: 'zh' | 'en') => {
+    setFormLang(lang);
+    if (lang === 'en' && !form.content.trim()) {
+      setForm((f) => ({ ...f, content: EN_TEMPLATE }));
+    }
   };
 
   const save = async () => {
@@ -121,6 +149,7 @@ export function Resumes() {
     if (!text.trim()) return toast('文件是空的，请换一个文件', 'err');
     // 直接打开编辑弹窗并填好内容；不能只写 form，否则用户再点「新建简历」会被 openCreate 重置掉
     setEditing(null);
+    setFormLang(detectTextLanguage(text));
     setForm({ title: file.name.replace(/\.[^.]+$/, ''), content: text, jobId: '' });
     setCreating(true);
     toast('文件已读入，确认内容后保存', 'ok');
@@ -204,6 +233,7 @@ export function Resumes() {
                 <h3>{r.title}</h3>
                 <div className="chip-row">
                   <Chip tone="ink">{SOURCE_LABEL[r.source] || r.source}</Chip>
+                  {isEnglishText(r.content) && <Chip tone="blue">英文</Chip>}
                   {r.job_title && <Chip tone="blue">{r.job_title}</Chip>}
                   {r.parent_id && byId.get(r.parent_id) && (
                     <Chip tone="default">派生自 #{r.parent_id}</Chip>
@@ -244,7 +274,13 @@ export function Resumes() {
                   设为当前
                 </Button>
               )}
-              <Button size="sm" variant="quiet" onClick={() => navigate(`/interviews?resumeId=${r.id}`)}>
+              <Button
+                size="sm"
+                variant="quiet"
+                onClick={() =>
+                  navigate(`/interviews?resumeId=${r.id}&lang=${isEnglishText(r.content) ? 'en' : 'zh'}`)
+                }
+              >
                 用它面试
               </Button>
               <button className="danger-link" onClick={() => setConfirming(r)}>
@@ -271,7 +307,33 @@ export function Resumes() {
           </>
         }
       >
-        <Field label="简历标题" required hint="例如：Java 后端实习 · 第 3 版">
+        <div className="row gap-8 wrap" style={{ marginBottom: 8 }}>
+          <div className="seg" role="group" aria-label="简历语言">
+            <button
+              type="button"
+              className={formLang === 'zh' ? 'on' : ''}
+              aria-pressed={formLang === 'zh'}
+              onClick={() => switchFormLang('zh')}
+            >
+              中文
+            </button>
+            <button
+              type="button"
+              className={formLang === 'en' ? 'on' : ''}
+              aria-pressed={formLang === 'en'}
+              onClick={() => switchFormLang('en')}
+            >
+              English
+            </button>
+          </div>
+          {form.content.trim() && <Chip tone="ink">{isEnglishText(form.content) ? '英文简历' : '中文简历'}</Chip>}
+          {formLang === 'en' && !form.content.trim() && <span className="muted small">选择 English 会自动填入英文骨架</span>}
+        </div>
+        <Field
+          label="简历标题"
+          required
+          hint={formLang === 'en' ? '例如：Backend Intern · Resume v3' : '例如：Java 后端实习 · 第 3 版'}
+        >
           <input className="input" value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} />
         </Field>
         <Field label="关联目标岗位" hint="关联后，JD 分析与会话会默认带上这个岗位">
@@ -284,13 +346,25 @@ export function Resumes() {
             ))}
           </select>
         </Field>
-        <Field label="简历正文" required hint="支持 Markdown 标题（## 板块名），也支持纯文本">
+        <Field
+          label="简历正文"
+          required
+          hint={
+            formLang === 'en'
+              ? 'Markdown headings recommended (## Education, ## Projects…); plain text works too.'
+              : '支持 Markdown 标题（## 板块名），也支持纯文本'
+          }
+        >
           <textarea
             className="textarea mono"
             rows={16}
             value={form.content}
             onChange={(e) => setForm((f) => ({ ...f, content: e.target.value }))}
-            placeholder={'# 张同学\n\n## 教育背景\n...\n\n## 项目经历\n...'}
+            placeholder={
+              formLang === 'en'
+                ? '# Your Name\n\n## Education\n...\n\n## Projects\n...'
+                : '# 张同学\n\n## 教育背景\n...\n\n## 项目经历\n...'
+            }
           />
         </Field>
       </Modal>

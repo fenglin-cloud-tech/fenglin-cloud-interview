@@ -4,6 +4,7 @@ import { api } from '../api';
 import { useApp } from '../state';
 import { Button, Callout, Card, ErrorState, Field, Loading, PageHeader } from '../components/ui';
 import { dataUrlOf, imageFileToPayload, parsePdf, type ImagePayload } from '../lib/pdf';
+import { isEnglishText } from '../lib/lang';
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const ACCEPT = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'];
@@ -21,11 +22,14 @@ const EMPTY: ParsedResume = { basic: '', education: '', projects: '', skills: ''
 function composeMarkdown(title: string, value: ParsedResume): string {
   const parts: string[] = [];
   if (title.trim()) parts.push(`# ${title.trim()}`);
+  // 扫描件可能来自英文简历：区块标题跟随内容语言，避免给英文简历套中文板块名。
+  const en = isEnglishText([title, value.basic, value.education, value.projects, value.skills].join(' '));
+  const names = en ? ['Contact', 'Education', 'Projects', 'Skills'] : ['基本信息', '教育背景', '项目经历', '专业技能'];
   const sections: Array<[string, string]> = [
-    ['基本信息', value.basic],
-    ['教育背景', value.education],
-    ['项目经历', value.projects],
-    ['专业技能', value.skills],
+    [names[0], value.basic],
+    [names[1], value.education],
+    [names[2], value.projects],
+    [names[3], value.skills],
   ];
   sections.forEach(([name, body]) => {
     if (body.trim()) parts.push(`## ${name}\n${body.trim()}`);

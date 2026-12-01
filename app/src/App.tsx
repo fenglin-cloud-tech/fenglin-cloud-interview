@@ -40,6 +40,10 @@ const PrintInterview = lazy(() =>
   import('./pages/PrintInterview').then((m) => ({ default: m.PrintInterview })),
 );
 const PrintWeekly = lazy(() => import('./pages/PrintWeekly').then((m) => ({ default: m.PrintWeekly })));
+const Transcript = lazy(() => import('./pages/Transcript').then((m) => ({ default: m.Transcript })));
+const PrintTranscript = lazy(() =>
+  import('./pages/PrintTranscript').then((m) => ({ default: m.PrintTranscript })),
+);
 const PrintBrief = lazy(() => import('./pages/PrintBrief').then((m) => ({ default: m.PrintBrief })));
 const NotFound = lazy(() => import('./pages/NotFound').then((m) => ({ default: m.NotFound })));
 
@@ -60,6 +64,7 @@ export function App() {
               <Route path="print/reviews" element={<PrintReviews />} />
               <Route path="print/profile" element={<PrintProfile />} />
               <Route path="print/interview/:id" element={<PrintInterview />} />
+              <Route path="print/transcript/:id" element={<PrintTranscript />} />
               <Route path="print/weekly" element={<PrintWeekly />} />
               <Route path="print/brief/:id" element={<PrintBrief />} />
               <Route element={<Layout />}>
@@ -80,6 +85,7 @@ export function App() {
                 <Route path="pitch" element={<Pitch />} />
                 <Route path="interviews/:id/session" element={<InterviewSession />} />
                 <Route path="interviews/:id/report" element={<InterviewReport />} />
+                <Route path="interviews/:id/transcript" element={<Transcript />} />
                 <Route path="reviews" element={<Reviews />} />
                 <Route path="bank" element={<Bank />} />
                 <Route path="profile" element={<ProfilePage />} />
