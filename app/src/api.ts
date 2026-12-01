@@ -23,6 +23,8 @@ import type {
   ExperienceCard,
   BankCard,
   JobSkillsData,
+  JobBrief,
+  MatchMatrix,
   PitchResultData,
   ResumeDiff,
   TrainingTask,
@@ -377,6 +379,11 @@ export const api = {
     >('/jobs/fetch-jd', { url }),
 
   jobSkills: (jobId: number) => request<JobSkillsData>(`/jobs/${jobId}/skills`),
+  jobBrief: (jobId: number) => request<JobBrief>(`/jobs/${jobId}/brief`),
+  matchMatrix: (resumeId?: number | null) => {
+    const qs = resumeId ? `?resumeId=${resumeId}` : '';
+    return request<MatchMatrix>(`/jobs/match-matrix${qs}`);
+  },
   extractJobSkills: (jobId: number, forceLocal = false) =>
     post<{ jobId: string; status: 'pending' }>(`/jobs/${jobId}/skills`, { forceLocal }),
   jobSkillsJob: (jobId: number, jobIdOfTask: string) =>

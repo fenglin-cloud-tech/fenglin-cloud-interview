@@ -79,7 +79,7 @@ function coverageOf(jobId: number, skills: SkillRow[]) {
   };
 }
 
-function skillPayload(jobId: number) {
+export function skillPayload(jobId: number) {
   const job = getJob(jobId);
   const skills = db
     .prepare('SELECT * FROM job_skill WHERE job_id = ? ORDER BY weight DESC, id ASC')

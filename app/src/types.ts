@@ -64,6 +64,69 @@ export interface JobSkillsData {
   meta?: { source: 'llm' | 'local'; note?: string };
 }
 
+export interface JobBriefSkill {
+  skill: string;
+  weight: number;
+  status: CoverageStatus;
+  evidence: string;
+}
+
+export interface JobBrief {
+  job: {
+    id: number;
+    title: string;
+    company: string;
+    jd: string;
+    location: string;
+    salary_range: string;
+    deadline: string | null;
+    priority: number;
+    status: string;
+  };
+  resume: { id: number; title: string } | null;
+  coverage: { percent: number; items: JobBriefSkill[] };
+  skills: JobSkill[];
+  jdAnalysis: {
+    score: number;
+    verdict: string;
+    missingKeywords: string[];
+    createdAt: string;
+  } | null;
+  weakBank: { id: number; question: string; category: string; last_score: number | null }[];
+  latestReport: {
+    interviewId: number;
+    startedAt: string;
+    overallScore: number | null;
+    weaknesses: string[];
+    reviewPoints: string[];
+    summary: string;
+  } | null;
+  experiences: { id: number; title: string; role: string; result: string; metrics: string }[];
+  intro: string[];
+  generatedAt: string;
+}
+
+export interface MatchMatrixRow {
+  id: number;
+  title: string;
+  company: string;
+  location: string;
+  salary_range: string;
+  deadline: string | null;
+  priority: number;
+  status: string;
+  updated_at: string;
+  score: number | null;
+  verdict: string | null;
+  missingKeywords: string[] | null;
+  lastAnalyzedAt: string | null;
+}
+
+export interface MatchMatrix {
+  resume: { id: number; title: string } | null;
+  rows: MatchMatrixRow[];
+}
+
 export interface ResumeDiffLine {
   type: 'same' | 'add' | 'del';
   text: string;

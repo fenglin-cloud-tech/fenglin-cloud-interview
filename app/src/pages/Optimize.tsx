@@ -8,6 +8,7 @@ import { downloadFrom, downloadText, openPrintView, slugDate } from '../lib/down
 import { formatDateTime } from '../lib/format';
 import { renderMarkdown } from '../lib/markdown';
 import { ExperiencePicker } from '../components/ExperiencePicker';
+import { ResumeCheckPanel } from '../components/ResumeCheckPanel';
 import {
   Button,
   BusyProgress,
@@ -18,6 +19,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  Modal,
   PageHeader,
   PageSkeleton,
   ScoreRing,
@@ -91,6 +93,7 @@ export function Optimize() {
   const [savingVersion, setSavingVersion] = useState(false);
   const [undoDepth, setUndoDepth] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [checkOpen, setCheckOpen] = useState(false);
 
   const userTouched = useRef(false);
   const sugRunRef = useRef(0);
@@ -414,6 +417,7 @@ export function Optimize() {
         eyebrow="模块 1 · 简历优化"
         title="按板块批注，再按 JD 对标"
         desc="建议会告诉你「为什么改」；匹配分析会告诉你「缺什么」。多轮迭代后的版本可以另存，所有改动可对比。"
+        actions={<Button onClick={() => setCheckOpen(true)}>投递前自检</Button>}
       />
 
       <Card className="ctx-card">
@@ -828,6 +832,9 @@ export function Optimize() {
             subtitle="Markdown 便于复制到任意文档；Word 由服务端生成；PDF 走打印视图由浏览器另存"
             extra={
               <div className="row gap-8 wrap">
+                <Button size="sm" onClick={() => setCheckOpen(true)}>
+                  投递前自检
+                </Button>
                 <CopyButton text={draft || resumeText} label="复制全文" />
                 <Button
                   size="sm"
@@ -879,6 +886,23 @@ export function Optimize() {
           </Card>
         </div>
       )}
+
+      <Modal
+        open={checkOpen}
+        title="投递前自检"
+        onClose={() => setCheckOpen(false)}
+        wide
+        footer={
+          <Button variant="quiet" onClick={() => setCheckOpen(false)}>
+            关闭
+          </Button>
+        }
+      >
+        <p className="muted small">
+          检查对象：当前草稿（{draft.replace(/\s/g, '').length} 字）。自检只读，不会修改草稿或自动保存。
+        </p>
+        <ResumeCheckPanel content={draft || resumeText} missingKeywords={match?.missingKeywords} />
+      </Modal>
 
       <ExperiencePicker
         open={pickerOpen}

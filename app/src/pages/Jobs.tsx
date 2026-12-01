@@ -4,6 +4,7 @@ import { api, ApiError } from '../api';
 import { useApp } from '../state';
 import type { Job } from '../types';
 import { formatDateTime } from '../lib/format';
+import { openPrintView } from '../lib/download';
 import { Button, Card, Chip, EmptyState, ErrorState, Field, Modal, PageHeader, PageSkeleton } from '../components/ui';
 
 const PRIORITY_LABEL: Record<number, string> = { 0: '普通', 1: '高优先', 2: '紧急' };
@@ -156,9 +157,12 @@ export function Jobs() {
         title="目标岗位"
         desc="一个岗位配一份 JD。JD 用于匹配度诊断，也用于模拟面试的出题方向。"
         actions={
-          <Button variant="ink" onClick={openCreate}>
-            新建岗位
-          </Button>
+          <div className="row gap-8 wrap">
+            <Button onClick={() => navigate('/jobs/match')}>匹配矩阵</Button>
+            <Button variant="ink" onClick={openCreate}>
+              新建岗位
+            </Button>
+          </div>
         }
       />
 
@@ -214,6 +218,9 @@ export function Jobs() {
               </Button>
               <Button size="sm" onClick={() => navigate(`/jobs/${j.id}/skills`)}>
                 技能图谱
+              </Button>
+              <Button size="sm" onClick={() => openPrintView(`/print/brief/${j.id}`)}>
+                速览卡
               </Button>
               <Button size="sm" onClick={() => openEdit(j)}>
                 编辑

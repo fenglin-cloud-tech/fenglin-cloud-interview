@@ -7,6 +7,7 @@ import { HttpError, ah, idOf, sendDocx, str } from '../util.js';
 import { env, hasApiKey } from '../env.js';
 import { fetchJdFromUrl } from '../jd-fetch.js';
 import { diffLines } from '../diff.js';
+import { skillPayload } from './skills.js';
 
 export const coreRouter = Router();
 
@@ -715,3 +716,195 @@ coreRouter.get(
     sendDocx(res, `求职档案-${new Date().toISOString().slice(0, 10)}.docx`, buffer);
   }),
 );
+
+/* ---------------- P4 批次 A：面试前速览卡与多岗位匹配矩阵（只读聚合） ---------------- */
+
+/**
+ * 面试前速览卡：一次聚合岗位、技能覆盖、最近诊断、薄弱题、上份报告与素材卡。
+ * 只读，不落库；不调用模型，保证打印页在无网络模型时也能打开。
+ */
+coreRouter.get('/jobs/:id/brief', (req, res) => {
+  const jobId = idOf(req);
+  const job = db
+    .prepare(
+      'SELECT id, title, company, jd, location, salary_range, deadline, priority, status FROM job WHERE id = ?',
+    )
+    .get(jobId) as
+    | {
+        id: number;
+        title: string;
+        company: string;
+        jd: string;
+        location: string;
+        salary_range: string;
+        deadline: string | null;
+        priority: number;
+        status: string;
+      }
+    | undefined;
+  if (!job) throw new HttpError(404, '岗位不存在');
+
+  const skills = skillPayload(jobId);
+  const resume = skills.resume || null;
+  const resumeContent = resume
+    ? ((db.prepare('SELECT content FROM resume WHERE id = ?').get(resume.id) as { content: string } | undefined)
+        ?.content || '')
+    : '';
+
+  const analysisRow = resume
+    ? (db
+        .prepare(
+          'SELECT score, result_json, created_at FROM jd_analysis WHERE resume_id = ? AND job_id = ? ORDER BY id DESC LIMIT 1',
+        )
+        .get(resume.id, jobId) as { score: number; result_json: string; created_at: string } | undefined)
+    : undefined;
+  const analysisResult = analysisRow
+    ? parseJson<{ verdict?: string; missingKeywords?: string[] }>(analysisRow.result_json, {})
+    : null;
+
+  const weakBank = db
+    .prepare(
+      `SELECT id, question, category, last_score FROM bank_item
+       WHERE weak = 1 AND (job_id = ? OR job_id IS NULL)
+       ORDER BY (last_score IS NULL), last_score ASC, id DESC LIMIT 5`,
+    )
+    .all(jobId) as { id: number; question: string; category: string; last_score: number | null }[];
+
+  const latestRow = db
+    .prepare(
+      `SELECT id, started_at, overall_score, report_json FROM interview
+       WHERE job_id = ? AND status = 'finished' AND report_json IS NOT NULL
+       ORDER BY COALESCE(ended_at, started_at) DESC, id DESC LIMIT 1`,
+    )
+    .get(jobId) as
+    | { id: number; started_at: string; overall_score: number | null; report_json: string }
+    | undefined;
+  const report = latestRow
+    ? parseJson<{ weaknesses?: string[]; reviewPoints?: string[]; summary?: string }>(latestRow.report_json, {})
+    : null;
+
+  const experiences = db
+    .prepare(
+      `SELECT id, title, role, result, metrics FROM experience_card
+       WHERE job_id = ? OR job_id IS NULL
+       ORDER BY updated_at DESC, id DESC LIMIT 2`,
+    )
+    .all(jobId) as { id: number; title: string; role: string; result: string; metrics: string }[];
+
+  const contentLines = resumeContent
+    .split('\n')
+    .map((line) => line.replace(/^#+\s*/, '').replace(/^[-*]\s*/, '').trim())
+    .filter(Boolean)
+    // 速览卡会被打印/带出，开场提纲不引用联系方式
+    .filter((line) => !/[\w.+-]+@[\w-]+\.[\w.-]+|1[3-9]\d{9}/.test(line))
+    .filter((line) => !/^(邮箱|手机|电话|联系方式|地址)/.test(line));
+  const intro: string[] = [];
+  if (contentLines.length) intro.push(`开场定位：${contentLines.slice(0, 2).join(' · ')}`);
+  const topCard = experiences[0];
+  if (topCard) {
+    const evidence = topCard.result || topCard.metrics;
+    intro.push(`代表经历：${topCard.title}${topCard.role ? ` · ${topCard.role}` : ''}${evidence ? `——${evidence}` : ''}`);
+  }
+  intro.push(`收尾：说明你对「${job.company || '该公司'} · ${job.title}」的兴趣，并补两点匹配证据`);
+
+  res.json({
+    job,
+    resume: resume ? { id: resume.id, title: resume.title } : null,
+    coverage: { percent: skills.percent, items: skills.items },
+    skills: skills.skills,
+    jdAnalysis: analysisRow
+      ? {
+          score: analysisRow.score,
+          verdict: analysisResult?.verdict || '',
+          missingKeywords: analysisResult?.missingKeywords || [],
+          createdAt: analysisRow.created_at,
+        }
+      : null,
+    weakBank,
+    latestReport: latestRow
+      ? {
+          interviewId: latestRow.id,
+          startedAt: latestRow.started_at,
+          overallScore: latestRow.overall_score,
+          weaknesses: report?.weaknesses || [],
+          reviewPoints: report?.reviewPoints || [],
+          summary: report?.summary || '',
+        }
+      : null,
+    experiences,
+    intro,
+    generatedAt: nowIso(),
+  });
+});
+
+/**
+ * 多岗位匹配矩阵：按岗位取该简历最新一次 JD 诊断，只读聚合，不触发模型。
+ * 未诊断的岗位返回 score=null，由前端引导去优化页。
+ */
+coreRouter.get('/jobs/match-matrix', (req, res) => {
+  const wanted = Number(req.query.resumeId) || 0;
+  let resume = wanted
+    ? (db.prepare('SELECT id, title FROM resume WHERE id = ?').get(wanted) as
+        | { id: number; title: string }
+        | undefined)
+    : undefined;
+  if (!resume) {
+    const activeId = Number(getSetting('active_resume_id') || 0) || 0;
+    if (activeId) {
+      resume = db.prepare('SELECT id, title FROM resume WHERE id = ?').get(activeId) as
+        | { id: number; title: string }
+        | undefined;
+    }
+  }
+  if (!resume) {
+    resume = db.prepare('SELECT id, title FROM resume ORDER BY updated_at DESC, id DESC LIMIT 1').get() as
+      | { id: number; title: string }
+      | undefined;
+  }
+
+  const jobs = db
+    .prepare(
+      'SELECT id, title, company, location, salary_range, deadline, priority, status, updated_at FROM job ORDER BY updated_at DESC, id DESC',
+    )
+    .all() as {
+    id: number;
+    title: string;
+    company: string;
+    location: string;
+    salary_range: string;
+    deadline: string | null;
+    priority: number;
+    status: string;
+    updated_at: string;
+  }[];
+
+  const analyses = resume
+    ? (db
+        .prepare(
+          'SELECT job_id, score, result_json, created_at FROM jd_analysis WHERE resume_id = ? AND job_id IS NOT NULL ORDER BY id DESC',
+        )
+        .all(resume.id) as { job_id: number; score: number; result_json: string; created_at: string }[])
+    : [];
+  const latestByJob = new Map<number, { score: number; result_json: string; created_at: string }>();
+  for (const row of analyses) {
+    if (!latestByJob.has(row.job_id)) {
+      latestByJob.set(row.job_id, { score: row.score, result_json: row.result_json, created_at: row.created_at });
+    }
+  }
+
+  const rows = jobs.map((job) => {
+    const analysis = latestByJob.get(job.id);
+    const result = analysis
+      ? parseJson<{ verdict?: string; missingKeywords?: string[] }>(analysis.result_json, {})
+      : null;
+    return {
+      ...job,
+      score: analysis ? analysis.score : null,
+      verdict: result?.verdict || null,
+      missingKeywords: result?.missingKeywords || null,
+      lastAnalyzedAt: analysis ? analysis.created_at : null,
+    };
+  });
+
+  res.json({ resume: resume || null, rows });
+});

@@ -15,6 +15,7 @@ const ResumeCompare = lazy(() =>
 );
 const Jobs = lazy(() => import('./pages/Jobs').then((m) => ({ default: m.Jobs })));
 const JobSkills = lazy(() => import('./pages/JobSkills').then((m) => ({ default: m.JobSkills })));
+const MatchMatrix = lazy(() => import('./pages/MatchMatrix').then((m) => ({ default: m.MatchMatrix })));
 const Optimize = lazy(() => import('./pages/Optimize').then((m) => ({ default: m.Optimize })));
 const Interviews = lazy(() => import('./pages/Interviews').then((m) => ({ default: m.Interviews })));
 const Plan = lazy(() => import('./pages/Plan').then((m) => ({ default: m.Plan })));
@@ -38,6 +39,7 @@ const PrintInterview = lazy(() =>
   import('./pages/PrintInterview').then((m) => ({ default: m.PrintInterview })),
 );
 const PrintWeekly = lazy(() => import('./pages/PrintWeekly').then((m) => ({ default: m.PrintWeekly })));
+const PrintBrief = lazy(() => import('./pages/PrintBrief').then((m) => ({ default: m.PrintBrief })));
 const NotFound = lazy(() => import('./pages/NotFound').then((m) => ({ default: m.NotFound })));
 
 export function App() {
@@ -58,6 +60,7 @@ export function App() {
               <Route path="print/profile" element={<PrintProfile />} />
               <Route path="print/interview/:id" element={<PrintInterview />} />
               <Route path="print/weekly" element={<PrintWeekly />} />
+              <Route path="print/brief/:id" element={<PrintBrief />} />
               <Route element={<Layout />}>
                 <Route index element={<Home />} />
                 <Route path="templates" element={<Templates />} />
@@ -68,6 +71,7 @@ export function App() {
                 <Route path="resumes/compare" element={<ResumeCompare />} />
                 <Route path="jobs" element={<Jobs />} />
                 <Route path="jobs/:id/skills" element={<JobSkills />} />
+                <Route path="jobs/match" element={<MatchMatrix />} />
                 <Route path="optimize" element={<Optimize />} />
                 <Route path="interviews" element={<Interviews />} />
                 <Route path="plan" element={<Plan />} />

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../api';
 import { Button, Callout, Card, Chip, EmptyState, Field, Modal, PageHeader, PageSkeleton } from '../components/ui';
 import { useApp } from '../state';
+import { downloadText } from '../lib/download';
+import { buildLedgerCsv, ledgerFilename } from '../lib/applications-export';
 import type { ApplicationCalendar, ApplicationCalendarEvent, ApplicationRecord, ApplicationStage } from '../types';
 
 const STAGES: { key: ApplicationStage; label: string; tone: 'default' | 'red' | 'green' | 'amber' | 'ink' | 'blue' }[] = [
@@ -36,6 +38,7 @@ function fmtDateTime(iso?: string | null): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN', { hour12: false });
 }
+
 
 function monthRange(month: string): { from: string; to: string } {
   const [y, m] = month.split('-').map(Number);
@@ -171,6 +174,12 @@ export function Applications() {
   }, [apps]);
 
   const filtered = filter === 'all' ? apps : apps.filter((a) => a.stage === filter);
+
+  /** P4 批次 A：投递台账 CSV，导出当前筛选范围；本地生成、不上传。 */
+  const exportLedger = () => {
+    const csv = buildLedgerCsv(filtered, (stage) => STAGE_MAP[stage]?.label || stage);
+    downloadText(ledgerFilename(), csv, 'text/csv;charset=utf-8');
+  };
   const countOf = (s: ApplicationStage) => apps.filter((a) => a.stage === s).length;
 
   const todayStr = today();
@@ -397,7 +406,12 @@ export function Applications() {
             ))}
           </div>
         )}
-        <Button onClick={openCreate}>新增投递</Button>
+        <div className="row gap-8 wrap">
+          <Button variant="quiet" onClick={exportLedger} disabled={!filtered.length}>
+            导出台账
+          </Button>
+          <Button onClick={openCreate}>新增投递</Button>
+        </div>
       </div>
 
       {todayFollowUps.length > 0 && (

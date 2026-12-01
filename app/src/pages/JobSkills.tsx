@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import type { JobSkillsData } from '../types';
+import { openPrintView } from '../lib/download';
 import {
   Button,
   Callout,
@@ -94,9 +95,14 @@ export function JobSkills() {
         title={data.job.title}
         desc={`${data.job.company || '未填写公司'} · 把 JD 拆成技能标签，并逐项对照当前简历的覆盖情况。`}
         actions={
-          <Link to="/jobs" className="btn btn-quiet">
-            ← 返回岗位
-          </Link>
+          <div className="row gap-8 wrap">
+            <Button size="sm" onClick={() => openPrintView(`/print/brief/${jobId}`)}>
+              面试速览卡
+            </Button>
+            <Link to="/jobs" className="btn btn-quiet">
+              ← 返回岗位
+            </Link>
+          </div>
         }
       />
 

@@ -4,6 +4,7 @@ import { api, ApiError } from '../api';
 import { useApp } from '../state';
 import type { Resume } from '../types';
 import { formatDateTime } from '../lib/format';
+import { ResumeCheckPanel } from '../components/ResumeCheckPanel';
 import { Button, Card, Chip, EmptyState, ErrorState, Field, Modal, PageHeader, PageSkeleton } from '../components/ui';
 
 const SOURCE_LABEL: Record<string, string> = {
@@ -20,6 +21,7 @@ export function Resumes() {
   const [editing, setEditing] = useState<Resume | null>(null);
   const [creating, setCreating] = useState(false);
   const [confirming, setConfirming] = useState<Resume | null>(null);
+  const [checking, setChecking] = useState<Resume | null>(null);
   const [form, setForm] = useState({ title: '', content: '', jobId: '' });
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -224,6 +226,9 @@ export function Resumes() {
               <Button size="sm" onClick={() => openEdit(r)}>
                 编辑
               </Button>
+              <Button size="sm" variant="quiet" onClick={() => setChecking(r)}>
+                投递前自检
+              </Button>
               {r.parent_id && byId.get(r.parent_id) && (
                 <Button
                   size="sm"
@@ -287,6 +292,27 @@ export function Resumes() {
             placeholder={'# 张同学\n\n## 教育背景\n...\n\n## 项目经历\n...'}
           />
         </Field>
+      </Modal>
+
+      <Modal
+        open={!!checking}
+        title="投递前自检"
+        onClose={() => setChecking(null)}
+        wide
+        footer={
+          <Button variant="quiet" onClick={() => setChecking(null)}>
+            关闭
+          </Button>
+        }
+      >
+        {checking && (
+          <>
+            <p className="muted small">
+              检查对象：{checking.title}。自检只读，不会修改或保存简历。
+            </p>
+            <ResumeCheckPanel content={checking.content} />
+          </>
+        )}
       </Modal>
 
       <Modal
