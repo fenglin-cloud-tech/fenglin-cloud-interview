@@ -148,11 +148,14 @@ CREATE TABLE IF NOT EXISTS application (
   company          TEXT NOT NULL,
   title            TEXT NOT NULL,
   job_id           INTEGER REFERENCES job(id) ON DELETE SET NULL,
+  resume_id        INTEGER REFERENCES resume(id) ON DELETE SET NULL,
   applied_on       TEXT NOT NULL,
   stage            TEXT NOT NULL DEFAULT 'applied',
+  channel          TEXT NOT NULL DEFAULT '',
   note             TEXT NOT NULL DEFAULT '',
   next_action_at   TEXT,
   next_action_note TEXT NOT NULL DEFAULT '',
+  offer_json       TEXT,
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL
 );
@@ -316,9 +319,16 @@ ensureColumn('interview_turn', 'tags_json', 'tags_json TEXT');
 ensureColumn('interview_turn', 'skipped', 'skipped INTEGER NOT NULL DEFAULT 0');
 ensureColumn('bank_item', 'card_json', 'card_json TEXT');
 
+/* ── 兼容旧库：补齐 P4 批次 B 新增列（schema v3） ───────────── */
+/* 历史投递不回填简历版本，保持 NULL；渠道留空由前端显示「未填」。 */
+ensureColumn('application', 'resume_id', 'resume_id INTEGER');
+ensureColumn('application', 'channel', "channel TEXT NOT NULL DEFAULT ''");
+ensureColumn('application', 'offer_json', 'offer_json TEXT');
+
 raw.exec(`
 CREATE INDEX IF NOT EXISTS idx_resume_parent ON resume(parent_id);
 CREATE INDEX IF NOT EXISTS idx_application_next ON application(next_action_at);
+CREATE INDEX IF NOT EXISTS idx_application_resume ON application(resume_id);
 `);
 
 /* ── 落盘：防抖 + 原子替换 ───────────────────────────────── */

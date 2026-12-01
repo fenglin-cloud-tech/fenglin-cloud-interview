@@ -218,6 +218,7 @@ export function Resumes() {
               <span>{r.content.replace(/\s/g, '').length} 字</span>
               <span>{r.analysis_count ?? 0} 次 JD 诊断</span>
               <span>{r.interview_count ?? 0} 场面试</span>
+              <span>{r.application_count ?? 0} 次投递</span>
             </div>
             <div className="row gap-8 wrap">
               <Button size="sm" variant="ink" onClick={() => navigate(`/optimize?resumeId=${r.id}`)}>

@@ -4,7 +4,14 @@ import { Button, Callout, Card, Chip, EmptyState, Field, Modal, PageHeader, Page
 import { useApp } from '../state';
 import { downloadText } from '../lib/download';
 import { buildLedgerCsv, ledgerFilename } from '../lib/applications-export';
-import type { ApplicationCalendar, ApplicationCalendarEvent, ApplicationRecord, ApplicationStage } from '../types';
+import type {
+  ApplicationAnalytics,
+  ApplicationAnalyticsBucket,
+  ApplicationCalendar,
+  ApplicationCalendarEvent,
+  ApplicationRecord,
+  ApplicationStage,
+} from '../types';
 
 const STAGES: { key: ApplicationStage; label: string; tone: 'default' | 'red' | 'green' | 'amber' | 'ink' | 'blue' }[] = [
   { key: 'applied', label: '已投递', tone: 'blue' },
@@ -24,6 +31,9 @@ const STAGE_MAP = Object.fromEntries(STAGES.map((s) => [s.key, s])) as Record<
 
 const IN_INTERVIEW: ApplicationStage[] = ['interview1', 'interview2', 'hr', 'offer'];
 const ACTIVE: ApplicationStage[] = ['applied', 'written', 'interview1', 'interview2', 'hr'];
+
+/** P4 批次 B：固定渠道枚举；旧记录为「未填」，不猜测来源。 */
+const CHANNELS = ['官网', '内推', '招聘平台', '校招宣讲', '其他'] as const;
 
 function today(): string {
   return new Date().toLocaleDateString('sv-SE');
@@ -78,6 +88,8 @@ function emptyForm() {
     company: '',
     title: '',
     jobId: '',
+    resumeId: '',
+    channel: '其他',
     appliedOn: today(),
     stage: 'applied' as ApplicationStage,
     note: '',
@@ -87,7 +99,7 @@ function emptyForm() {
 }
 
 export function Applications() {
-  const { jobs, toast } = useApp();
+  const { jobs, resumes, activeResume, toast } = useApp();
   const [apps, setApps] = useState<ApplicationRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | ApplicationStage>('all');
@@ -103,7 +115,7 @@ export function Applications() {
   const [linkKeyword, setLinkKeyword] = useState('');
   const [sameJobOnly, setSameJobOnly] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState<ApplicationRecord | null>(null);
-  const [view, setView] = useState<'list' | 'board' | 'calendar'>('list');
+  const [view, setView] = useState<'list' | 'board' | 'calendar' | 'analytics'>('list');
   const [month, setMonth] = useState(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -201,7 +213,8 @@ export function Applications() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm(emptyForm());
+    // 新建投递默认使用当前简历版本，用户可切换为「不关联」。
+    setForm({ ...emptyForm(), resumeId: activeResume ? String(activeResume.id) : '' });
     setFormOpen(true);
   };
   const openEdit = (a: ApplicationRecord) => {
@@ -210,6 +223,8 @@ export function Applications() {
       company: a.company,
       title: a.title,
       jobId: a.jobId ? String(a.jobId) : '',
+      resumeId: a.resumeId ? String(a.resumeId) : '',
+      channel: a.channel || '',
       appliedOn: a.appliedOn,
       stage: a.stage,
       note: a.note,
@@ -228,8 +243,10 @@ export function Applications() {
         company: form.company.trim(),
         title: form.title.trim(),
         jobId: form.jobId ? Number(form.jobId) : null,
+        resumeId: form.resumeId ? Number(form.resumeId) : null,
         appliedOn: form.appliedOn,
         stage: form.stage,
+        channel: form.channel,
         note: form.note,
         nextActionAt: form.nextActionAt || null,
         nextActionNote: form.nextActionNote,
@@ -384,6 +401,13 @@ export function Applications() {
           <button className={view === 'calendar' ? 'on' : ''} aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}>
             日历
           </button>
+          <button
+            className={view === 'analytics' ? 'on' : ''}
+            aria-pressed={view === 'analytics'}
+            onClick={() => setView('analytics')}
+          >
+            分析
+          </button>
         </div>
         {view === 'list' && (
           <div className="app-filters" role="group" aria-label="按阶段筛选投递">
@@ -503,6 +527,8 @@ export function Applications() {
             })}
           </div>
         </Card>
+      ) : view === 'analytics' ? (
+        <ApplicationsAnalytics toast={toast} />
       ) : view === 'board' ? (
         <div className="app-board">
           {STAGES.map((s) => {
@@ -551,6 +577,8 @@ export function Applications() {
               </div>
               <div className="app-card-meta">
                 <span>投递 {fmtDate(a.appliedOn)}</span>
+                <span>渠道 · {a.channel || '未填'}</span>
+                <span>简历 · {a.resumeTitle || '未关联版本'}</span>
                 {a.jobTitle ? <span>目标岗位 · {a.jobTitle}</span> : <span>未关联目标岗位</span>}
               </div>
               {a.note && <p className="app-note">{a.note}</p>}
@@ -637,6 +665,38 @@ export function Applications() {
             ))}
           </select>
         </Field>
+        <div className="form-row">
+          <Field label="投递渠道" required hint="用于统计各渠道的回复率与面试率">
+            <select
+              className="input"
+              aria-label="投递渠道"
+              value={form.channel}
+              onChange={(e) => setForm({ ...form, channel: e.target.value })}
+            >
+              {form.channel === '' && <option value="">未填（保留旧记录）</option>}
+              {CHANNELS.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="简历版本" hint="可选；旧记录不回填，按未关联统计">
+            <select
+              className="input"
+              aria-label="简历版本"
+              value={form.resumeId}
+              onChange={(e) => setForm({ ...form, resumeId: e.target.value })}
+            >
+              <option value="">不关联</option>
+              {resumes.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.title}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
         <div className="form-row">
           <Field label="投递日期" required>
             <input
@@ -736,6 +796,14 @@ export function Applications() {
               <div>
                 <span className="app-detail-label">目标岗位</span>
                 <p>{detail.application.jobTitle || '未关联（投递可以独立存在）'}</p>
+              </div>
+              <div>
+                <span className="app-detail-label">简历版本</span>
+                <p>{detail.application.resumeTitle || '未关联版本'}</p>
+              </div>
+              <div>
+                <span className="app-detail-label">渠道</span>
+                <p>{detail.application.channel || '未填'}</p>
               </div>
               <div>
                 <span className="app-detail-label">最新进展</span>
@@ -909,6 +977,174 @@ export function Applications() {
           </Callout>
         )}
       </Modal>
+    </div>
+  );
+}
+
+/** P4 批次 B：渠道 / 岗位类型 / 月份 / 简历版本 的转化分组表。 */
+function BucketTable({
+  title,
+  subtitle,
+  keyHeader,
+  rows,
+  nameOf,
+  emptyText,
+}: {
+  title: string;
+  subtitle?: string;
+  keyHeader: string;
+  rows: ApplicationAnalyticsBucket[];
+  nameOf: (row: ApplicationAnalyticsBucket) => string;
+  emptyText?: string;
+}) {
+  const rate = (part: number, total: number) => (total >= 3 ? `${Math.round((part / total) * 100)}%` : '—');
+  return (
+    <Card title={title} subtitle={subtitle}>
+      {rows.length === 0 ? (
+        <p className="muted small">{emptyText || '暂无数据'}</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{keyHeader}</th>
+                <th>投递</th>
+                <th>有回复</th>
+                <th>面试</th>
+                <th>Offer</th>
+                <th>首回复中位</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={`${row.key ?? 'none'}-${nameOf(row)}`}>
+                  <td>{nameOf(row)}</td>
+                  <td>{row.total}</td>
+                  <td>
+                    {row.replied}
+                    {row.total >= 3 ? ` · ${rate(row.replied, row.total)}` : ''}
+                  </td>
+                  <td>
+                    {row.interviewed}
+                    {row.total >= 3 ? ` · ${rate(row.interviewed, row.total)}` : ''}
+                  </td>
+                  <td>
+                    {row.offered}
+                    {row.total >= 3 ? ` · ${rate(row.offered, row.total)}` : ''}
+                  </td>
+                  <td>{row.firstReplyMedianDays == null ? '—' : `${row.firstReplyMedianDays} 天`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function ApplicationsAnalytics({ toast }: { toast: (text: string, kind?: 'ok' | 'err' | 'info') => void }) {
+  const [range, setRange] = useState<'all' | '90'>('all');
+  const [data, setData] = useState<ApplicationAnalytics | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    const to = new Date().toLocaleDateString('sv-SE');
+    const from =
+      range === '90' ? new Date(Date.now() - 89 * 86_400_000).toLocaleDateString('sv-SE') : undefined;
+    api
+      .applicationAnalytics(from, range === '90' ? to : undefined)
+      .then(setData)
+      .catch((e) => toast(e instanceof ApiError ? e.message : '转化分析加载失败', 'err'))
+      .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range]);
+
+  if (loading || !data) {
+    return <PageSkeleton variant="cards" label="正在计算转化数据" />;
+  }
+
+  const rateText = (part: number) => (data.total >= 3 ? `${Math.round((part / data.total) * 100)}%` : '样本不足');
+  const coverage = data.coverage.total >= 3 ? `${Math.round((data.coverage.linked / data.coverage.total) * 100)}%` : '样本不足';
+
+  return (
+    <div className="app-analytics">
+      <div className="app-toolbar">
+        <div className="seg" role="group" aria-label="分析区间">
+          <button className={range === 'all' ? 'on' : ''} aria-pressed={range === 'all'} onClick={() => setRange('all')}>
+            全部
+          </button>
+          <button className={range === '90' ? 'on' : ''} aria-pressed={range === '90'} onClick={() => setRange('90')}>
+            近 90 天
+          </button>
+        </div>
+        <span className="muted small">
+          {range === 'all' ? '全部投递' : '近 90 天投递'} · 已排除自己放弃 {data.excludedWithdrawn} 条
+        </span>
+      </div>
+
+      <Callout tone="info">
+        口径：分母为区间内投递并排除「自己放弃」；有回复 = 曾进入笔试及以后（含被拒）；面试 = 曾进入一面及以后；
+        Offer = 曾进入 offer。首回复时长取阶段历史中首次非「已投递」变更与投递日期的差值中位数。单组少于 3 条时只显示计数。
+      </Callout>
+
+      <div className="app-stats">
+        <div className="app-stat">
+          <span>有效投递</span>
+          <b>{data.total}</b>
+          <em>已排除自己放弃</em>
+        </div>
+        <div className="app-stat">
+          <span>回复率</span>
+          <b>{rateText(data.funnel.replied)}</b>
+          <em>{data.funnel.replied} 条有回复 · 未回复 {data.funnel.unreplied}</em>
+        </div>
+        <div className="app-stat">
+          <span>面试率</span>
+          <b>{rateText(data.funnel.interviewed)}</b>
+          <em>{data.funnel.interviewed} 条进入一面及以后</em>
+        </div>
+        <div className="app-stat">
+          <span>Offer 率</span>
+          <b>{rateText(data.funnel.offered)}</b>
+          <em>{data.funnel.offered} 条曾进入 offer</em>
+        </div>
+        <div className="app-stat rates">
+          <span>首回复中位数</span>
+          <b>{data.firstReplyMedianDays == null ? '—' : `${data.firstReplyMedianDays} 天`}</b>
+          <em>仅统计有阶段历史的投递</em>
+        </div>
+      </div>
+
+      <BucketTable
+        title="按渠道"
+        subtitle="旧记录未填渠道，单独归为「未填」，不做推断"
+        keyHeader="渠道"
+        rows={data.byChannel}
+        nameOf={(row) => row.key || '未填'}
+      />
+      <BucketTable
+        title="按岗位类型"
+        subtitle="按岗位标题关键词归类，无法判定归「其他」，不使用模型分类"
+        keyHeader="岗位类型"
+        rows={data.byJobType}
+        nameOf={(row) => row.key || '其他'}
+      />
+      <BucketTable
+        title="按投递月份"
+        subtitle="按 applied_on 归属的月份 cohort，从上到下由近到远"
+        keyHeader="月份"
+        rows={data.byMonth}
+        nameOf={(row) => row.key || '—'}
+      />
+      <BucketTable
+        title="按简历版本（A/B）"
+        subtitle={`仅统计已选择版本的投递；覆盖率 ${coverage}（${data.coverage.linked}/${data.coverage.total} 条已关联）。相关不代表因果，请结合岗位与时间一起看。`}
+        keyHeader="简历版本"
+        rows={data.byResume}
+        nameOf={(row) => row.resumeTitle || '未关联版本'}
+      />
     </div>
   );
 }

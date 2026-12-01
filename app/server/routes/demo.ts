@@ -530,6 +530,7 @@ demoRouter.post('/demo/load', (_req, res) => {
         jobId,
         appliedOn: new Date(now.getTime() - 21 * 86400000).toISOString().slice(0, 10),
         stage: 'interview2',
+        channel: '内推',
         note: '示例-一面反馈基础不错，二面重点准备缓存与项目数据来源。',
         links: interviewIds.slice(0, 2).map((id) => ({ kind: 'interview' as const, id })),
       },
@@ -539,6 +540,7 @@ demoRouter.post('/demo/load', (_req, res) => {
         jobId: null,
         appliedOn: new Date(now.getTime() - 9 * 86400000).toISOString().slice(0, 10),
         stage: 'written',
+        channel: '招聘平台',
         note: '示例-已完成笔试，等待结果；岗位偏 SQL 与数据链路。',
         links: reviewIds.slice(0, 1).map((id) => ({ kind: 'review' as const, id })),
       },
@@ -548,6 +550,7 @@ demoRouter.post('/demo/load', (_req, res) => {
         jobId: null,
         appliedOn: new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10),
         stage: 'rejected',
+        channel: '官网',
         note: '示例-简历未通过初筛，补一段消息队列实践后再投。',
         links: [],
       },
@@ -555,9 +558,9 @@ demoRouter.post('/demo/load', (_req, res) => {
     APPLICATIONS.forEach((a) => {
       const row = db
         .prepare(
-          'INSERT INTO application (company, title, job_id, applied_on, stage, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO application (company, title, job_id, resume_id, applied_on, stage, channel, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
-        .run(a.company, a.title, a.jobId, a.appliedOn, a.stage, a.note, iso(8), stamp);
+        .run(a.company, a.title, a.jobId, resumeId, a.appliedOn, a.stage, a.channel, a.note, iso(8), stamp);
       mark('application', row.lastInsertRowid, stamp);
       a.links.forEach((l) => {
         db.prepare(

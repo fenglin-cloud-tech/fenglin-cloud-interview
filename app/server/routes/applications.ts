@@ -11,19 +11,49 @@ export const applicationsRouter = Router();
 const STAGES = ['applied', 'written', 'interview1', 'interview2', 'hr', 'offer', 'rejected', 'withdrawn'] as const;
 type Stage = (typeof STAGES)[number];
 
+/** P4 批次 B：投递渠道。旧记录为 ''，统计时单独归为「未填」。 */
+const CHANNELS = ['官网', '内推', '招聘平台', '校招宣讲', '其他'] as const;
+type Channel = (typeof CHANNELS)[number];
+
 interface ApplicationRow {
   id: number;
   company: string;
   title: string;
   job_id: number | null;
+  resume_id: number | null;
   applied_on: string;
   stage: Stage;
+  channel: string;
   note: string;
   next_action_at: string | null;
   next_action_note: string;
+  offer_json: string | null;
   created_at: string;
   updated_at: string;
   job_title?: string | null;
+  resume_title?: string | null;
+}
+
+/** Offer 对比：字段全部由用户填写，服务端只做宽松校验与存储，不做税后换算与推荐。 */
+interface OfferScores {
+  salary: number | null;
+  city: number | null;
+  growth: number | null;
+  team: number | null;
+  stability: number | null;
+}
+interface OfferData {
+  city: string;
+  salaryMonthly: number | null;
+  salaryAnnual: number | null;
+  monthsPerYear: number | null;
+  signingBonus: number | null;
+  startDate: string;
+  replyBy: string;
+  team: string;
+  pros: string;
+  cons: string;
+  scores: OfferScores;
 }
 
 function stageOf(v: unknown): Stage {
@@ -61,16 +91,85 @@ function parseBody(body: unknown) {
     if (!Number.isInteger(jobId) || jobId < 1) throw new HttpError(400, '目标岗位不合法');
     if (!db.prepare('SELECT id FROM job WHERE id = ?').get(jobId)) throw new HttpError(404, '目标岗位不存在');
   }
-  return { company, title, appliedOn, stage, note, nextActionAt, nextActionNote, jobId };
+  let resumeId: number | null = null;
+  if (b.resumeId !== null && b.resumeId !== undefined && b.resumeId !== '') {
+    resumeId = Number(b.resumeId);
+    if (!Number.isInteger(resumeId) || resumeId < 1) throw new HttpError(400, '简历版本不合法');
+    if (!db.prepare('SELECT id FROM resume WHERE id = ?').get(resumeId)) throw new HttpError(404, '简历版本不存在');
+  }
+  // 渠道由表单必选；老接口调用未传时归为「其他」。
+  // 旧记录编辑时允许保留 ''（未填），不做猜测性回填。
+  const channel =
+    b.channel === undefined || b.channel === null ? '其他' : String(b.channel);
+  if (channel !== '' && !(CHANNELS as readonly string[]).includes(channel)) {
+    throw new HttpError(400, '投递渠道不合法');
+  }
+  return { company, title, appliedOn, stage, note, nextActionAt, nextActionNote, jobId, resumeId, channel };
 }
 
-function appById(id: number): ApplicationRow & { job_title: string | null } {
+function parseOffer(raw: string | null): OfferData | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as OfferData;
+    return v && typeof v === 'object' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function numberOrNull(v: unknown, label: string, max: number): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > max) throw new HttpError(400, `${label}不合法`);
+  return Math.round(n);
+}
+
+function scoreOrNull(v: unknown, label: string): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > 5) throw new HttpError(400, `${label}应为 1-5 分`);
+  return n;
+}
+
+function normalizeOffer(raw: unknown): OfferData {
+  const b = (raw ?? {}) as Record<string, unknown>;
+  const scores = (b.scores ?? {}) as Record<string, unknown>;
+  const text = (v: unknown, max: number) => str(v, max).trim();
+  const dateField = (v: unknown, label: string) => {
+    const s = str(v, 10).trim();
+    if (s && !/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new HttpError(400, `${label}格式应为 YYYY-MM-DD`);
+    return s;
+  };
+  return {
+    city: text(b.city, 60),
+    salaryMonthly: numberOrNull(b.salaryMonthly, '月薪', 1_000_000),
+    salaryAnnual: numberOrNull(b.salaryAnnual, '年薪', 10_000_000),
+    monthsPerYear: numberOrNull(b.monthsPerYear, '薪资月数', 24),
+    signingBonus: numberOrNull(b.signingBonus, '签字费', 10_000_000),
+    startDate: dateField(b.startDate, '入职时间'),
+    replyBy: dateField(b.replyBy, '答复截止'),
+    team: text(b.team, 120),
+    pros: text(b.pros, 2000),
+    cons: text(b.cons, 2000),
+    scores: {
+      salary: scoreOrNull(scores.salary, '薪资评分'),
+      city: scoreOrNull(scores.city, '城市评分'),
+      growth: scoreOrNull(scores.growth, '成长评分'),
+      team: scoreOrNull(scores.team, '团队评分'),
+      stability: scoreOrNull(scores.stability, '稳定性评分'),
+    },
+  };
+}
+
+function appById(id: number): ApplicationRow & { job_title: string | null; resume_title: string | null } {
   const row = db
     .prepare(
-      `SELECT a.*, j.title AS job_title FROM application a
-       LEFT JOIN job j ON j.id = a.job_id WHERE a.id = ?`,
+      `SELECT a.*, j.title AS job_title, r.title AS resume_title FROM application a
+       LEFT JOIN job j ON j.id = a.job_id
+       LEFT JOIN resume r ON r.id = a.resume_id
+       WHERE a.id = ?`,
     )
-    .get(id) as (ApplicationRow & { job_title: string | null }) | undefined;
+    .get(id) as (ApplicationRow & { job_title: string | null; resume_title: string | null }) | undefined;
   if (!row) throw new HttpError(404, '投递记录不存在');
   return row;
 }
@@ -81,7 +180,7 @@ function linkRows(appId: number) {
     .all(appId) as { kind: 'interview' | 'review'; ref_id: number }[];
 }
 
-function detailOf(app: ApplicationRow & { job_title?: string | null }) {
+function detailOf(app: ApplicationRow & { job_title?: string | null; resume_title?: string | null }) {
   const links = linkRows(app.id);
   const interviewIds = links.filter((l) => l.kind === 'interview').map((l) => l.ref_id);
   const reviewIds = links.filter((l) => l.kind === 'review').map((l) => l.ref_id);
@@ -136,8 +235,12 @@ function detailOf(app: ApplicationRow & { job_title?: string | null }) {
     title: app.title,
     jobId: app.job_id,
     jobTitle: app.job_title || null,
+    resumeId: app.resume_id,
+    resumeTitle: app.resume_title || null,
     appliedOn: app.applied_on,
     stage: app.stage,
+    channel: app.channel || '',
+    offer: parseOffer(app.offer_json),
     note: app.note,
     nextActionAt: app.next_action_at || null,
     nextActionNote: app.next_action_note || '',
@@ -153,11 +256,12 @@ applicationsRouter.get(
   ah(async (_req, res) => {
     const rows = db
       .prepare(
-        `SELECT a.*, j.title AS job_title FROM application a
+        `SELECT a.*, j.title AS job_title, r.title AS resume_title FROM application a
          LEFT JOIN job j ON j.id = a.job_id
+         LEFT JOIN resume r ON r.id = a.resume_id
          ORDER BY a.applied_on DESC, a.id DESC`,
       )
-      .all() as (ApplicationRow & { job_title: string | null })[];
+      .all() as (ApplicationRow & { job_title: string | null; resume_title: string | null })[];
     res.json({ applications: rows.map(detailOf) });
   }),
 );
@@ -286,6 +390,196 @@ applicationsRouter.get('/applications/calendar', (req, res) => {
   res.json({ from, to, events });
 });
 
+/* ── P4 批次 B：投递转化分析（只读聚合，不改写任何数据） ─────── */
+
+const REPLY_STAGES: Stage[] = ['written', 'interview1', 'interview2', 'hr', 'offer', 'rejected'];
+const INTERVIEW_STAGES: Stage[] = ['interview1', 'interview2', 'hr', 'offer'];
+
+/** 岗位类型按标题关键词归类，不做模型分类；无法判定归「其他」。 */
+const JOB_TYPES: { key: string; re: RegExp }[] = [
+  { key: '算法', re: /算法|机器学习|深度学习|NLP|CV|推荐|搜索策略/i },
+  { key: '前端', re: /前端|React|Vue|Web|H5|客户端|Android|iOS|小程序/i },
+  { key: '数据', re: /数据|数仓|BI|SQL|ETL/i },
+  { key: '后端', re: /后端|服务端|Java|Go|C\+\+|Python|Node|后台/i },
+  { key: '测试', re: /测试|QA/i },
+  { key: '产品', re: /产品/ },
+  { key: '运营', re: /运营/ },
+];
+
+function jobTypeOf(title: string): string {
+  for (const t of JOB_TYPES) if (t.re.test(title)) return t.key;
+  return '其他';
+}
+
+function median(nums: number[]): number | null {
+  if (!nums.length) return null;
+  const sorted = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const value = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return Math.round(value * 10) / 10;
+}
+
+function daysFrom(appliedOn: string, changedAt: string): number | null {
+  const a = Date.parse(`${appliedOn}T00:00:00Z`);
+  const b = Date.parse(`${changedAt.slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return Math.max(0, Math.round((b - a) / 86_400_000));
+}
+
+interface Agg {
+  total: number;
+  replied: number;
+  interviewed: number;
+  offered: number;
+  firstReplyDays: number[];
+}
+
+function emptyAgg(): Agg {
+  return { total: 0, replied: 0, interviewed: 0, offered: 0, firstReplyDays: [] };
+}
+
+function addTo(agg: Agg, item: { replied: boolean; interviewed: boolean; offered: boolean; firstReply: number | null }) {
+  agg.total += 1;
+  if (item.replied) agg.replied += 1;
+  if (item.interviewed) agg.interviewed += 1;
+  if (item.offered) agg.offered += 1;
+  if (item.firstReply !== null) agg.firstReplyDays.push(item.firstReply);
+}
+
+function aggOut(agg: Agg) {
+  return {
+    total: agg.total,
+    replied: agg.replied,
+    interviewed: agg.interviewed,
+    offered: agg.offered,
+    firstReplyMedianDays: median(agg.firstReplyDays),
+  };
+}
+
+applicationsRouter.get('/applications/analytics', (req, res) => {
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  const from = req.query.from ? String(req.query.from) : '';
+  const to = req.query.to ? String(req.query.to) : '';
+  if ((from && !dateRe.test(from)) || (to && !dateRe.test(to))) {
+    throw new HttpError(400, '日期范围格式应为 YYYY-MM-DD');
+  }
+  if (from && to && from > to) throw new HttpError(400, '日期范围不正确');
+
+  const where: string[] = [];
+  const params: string[] = [];
+  if (from) {
+    where.push('a.applied_on >= ?');
+    params.push(from);
+  }
+  if (to) {
+    where.push('a.applied_on <= ?');
+    params.push(to);
+  }
+  const cond = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const rows = db
+    .prepare(
+      `SELECT a.id, a.title, a.applied_on, a.stage, a.resume_id, a.channel, r.title AS resume_title
+       FROM application a LEFT JOIN resume r ON r.id = a.resume_id
+       ${cond} ORDER BY a.applied_on ASC, a.id ASC`,
+    )
+    .all(...params) as {
+    id: number;
+    title: string;
+    applied_on: string;
+    stage: Stage;
+    resume_id: number | null;
+    channel: string;
+    resume_title: string | null;
+  }[];
+
+  const ids = new Set(rows.map((r) => r.id));
+  const logs = (
+    db
+      .prepare(
+        'SELECT application_id, to_stage, changed_at FROM application_stage_log ORDER BY application_id, changed_at ASC, id ASC',
+      )
+      .all() as { application_id: number; to_stage: Stage; changed_at: string }[]
+  ).filter((l) => ids.has(l.application_id));
+  const logsOf = new Map<number, { to_stage: Stage; changed_at: string }[]>();
+  for (const l of logs) {
+    const list = logsOf.get(l.application_id) || [];
+    list.push(l);
+    logsOf.set(l.application_id, list);
+  }
+
+  const overall = emptyAgg();
+  const byChannel = new Map<string, Agg>();
+  const byJobType = new Map<string, Agg>();
+  const byMonth = new Map<string, Agg>();
+  const byResume = new Map<string, Agg & { resumeId: number | null; resumeTitle: string | null }>();
+  let excludedWithdrawn = 0;
+  let linked = 0;
+  let unreplied = 0;
+
+  for (const row of rows) {
+    // 分母排除「自己放弃」；这些记录不参与任何分组，单独给出计数。
+    if (row.stage === 'withdrawn') {
+      excludedWithdrawn += 1;
+      continue;
+    }
+    const own = logsOf.get(row.id) || [];
+    const reached = (stages: Stage[]) =>
+      stages.includes(row.stage) || own.some((l) => stages.includes(l.to_stage));
+    const replied = reached(REPLY_STAGES);
+    const interviewed = reached(INTERVIEW_STAGES);
+    const offered = reached(['offer']);
+    const firstLog = own.find((l) => l.to_stage !== 'applied' && l.to_stage !== 'withdrawn');
+    const item = {
+      replied,
+      interviewed,
+      offered,
+      firstReply: firstLog ? daysFrom(row.applied_on, firstLog.changed_at) : null,
+    };
+    if (!replied && row.stage === 'applied') unreplied += 1;
+    if (row.resume_id) linked += 1;
+
+    addTo(overall, item);
+    const channelKey = row.channel || '未填';
+    if (!byChannel.has(channelKey)) byChannel.set(channelKey, emptyAgg());
+    addTo(byChannel.get(channelKey)!, item);
+    const typeKey = jobTypeOf(row.title);
+    if (!byJobType.has(typeKey)) byJobType.set(typeKey, emptyAgg());
+    addTo(byJobType.get(typeKey)!, item);
+    const monthKey = row.applied_on.slice(0, 7);
+    if (!byMonth.has(monthKey)) byMonth.set(monthKey, emptyAgg());
+    addTo(byMonth.get(monthKey)!, item);
+    const resumeKey = row.resume_id ? String(row.resume_id) : 'none';
+    if (!byResume.has(resumeKey)) {
+      byResume.set(resumeKey, { ...emptyAgg(), resumeId: row.resume_id, resumeTitle: row.resume_title });
+    }
+    addTo(byResume.get(resumeKey)!, item);
+  }
+
+  res.json({
+    from: from || null,
+    to: to || null,
+    total: overall.total,
+    excludedWithdrawn,
+    funnel: {
+      replied: overall.replied,
+      interviewed: overall.interviewed,
+      offered: overall.offered,
+      unreplied,
+    },
+    firstReplyMedianDays: median(overall.firstReplyDays),
+    byChannel: [...byChannel.entries()].map(([key, agg]) => ({ key, ...aggOut(agg) })),
+    byJobType: [...byJobType.entries()].map(([key, agg]) => ({ key, ...aggOut(agg) })),
+    byMonth: [...byMonth.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([key, agg]) => ({ key, ...aggOut(agg) })),
+    byResume: [...byResume.values()].map((agg) => ({
+      resumeId: agg.resumeId,
+      resumeTitle: agg.resumeTitle,
+      ...aggOut(agg),
+    })),
+    coverage: { linked, total: overall.total },
+    jobTypes: JOB_TYPES.map((t) => t.key),
+  });
+});
+
 applicationsRouter.get(
   '/applications/:id',
   ah(async (req, res) => {
@@ -333,15 +627,17 @@ applicationsRouter.post(
     const now = nowIso();
     const r = db
       .prepare(
-        `INSERT INTO application (company, title, job_id, applied_on, stage, note, next_action_at, next_action_note, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO application (company, title, job_id, resume_id, applied_on, stage, channel, note, next_action_at, next_action_note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         p.company,
         p.title,
         p.jobId,
+        p.resumeId,
         p.appliedOn,
         p.stage,
+        p.channel,
         p.note,
         p.nextActionAt,
         p.nextActionNote,
@@ -363,14 +659,16 @@ applicationsRouter.put(
     const p = parseBody(req.body);
     const now = nowIso();
     db.prepare(
-      `UPDATE application SET company = ?, title = ?, job_id = ?, applied_on = ?, stage = ?, note = ?,
+      `UPDATE application SET company = ?, title = ?, job_id = ?, resume_id = ?, applied_on = ?, stage = ?, channel = ?, note = ?,
        next_action_at = ?, next_action_note = ?, updated_at = ? WHERE id = ?`,
     ).run(
       p.company,
       p.title,
       p.jobId,
+      p.resumeId,
       p.appliedOn,
       p.stage,
+      p.channel,
       p.note,
       p.nextActionAt,
       p.nextActionNote,
@@ -383,6 +681,23 @@ applicationsRouter.put(
         'INSERT INTO application_stage_log (application_id, from_stage, to_stage, note, changed_at) VALUES (?, ?, ?, ?, ?)',
       ).run(id, before.stage, p.stage, '', now);
     }
+    res.json({ application: detailOf(appById(id)) });
+  }),
+);
+
+/* P4 批次 B：Offer 信息保存/清除。只存用户填写的原始值，不做任何换算或推荐。 */
+applicationsRouter.put(
+  '/applications/:id/offer',
+  ah(async (req, res) => {
+    const id = Number(req.params.id);
+    appById(id);
+    const raw = req.body?.offer;
+    const offer = raw === null || raw === undefined ? null : normalizeOffer(raw);
+    db.prepare('UPDATE application SET offer_json = ?, updated_at = ? WHERE id = ?').run(
+      offer ? JSON.stringify(offer) : null,
+      nowIso(),
+      id,
+    );
     res.json({ application: detailOf(appById(id)) });
   }),
 );

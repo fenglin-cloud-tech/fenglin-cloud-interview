@@ -52,7 +52,8 @@ coreRouter.get('/resumes', (_req, res) => {
     .prepare(
       `SELECT r.*, j.title AS job_title,
         (SELECT COUNT(*) FROM jd_analysis a WHERE a.resume_id = r.id) AS analysis_count,
-        (SELECT COUNT(*) FROM interview i WHERE i.resume_id = r.id) AS interview_count
+        (SELECT COUNT(*) FROM interview i WHERE i.resume_id = r.id) AS interview_count,
+        (SELECT COUNT(*) FROM application ap WHERE ap.resume_id = r.id) AS application_count
        FROM resume r LEFT JOIN job j ON j.id = r.job_id
        ORDER BY r.updated_at DESC`,
     )
@@ -276,7 +277,8 @@ coreRouter.get('/bootstrap', (_req, res) => {
     .prepare(
       `SELECT r.*, j.title AS job_title,
         (SELECT COUNT(*) FROM jd_analysis a WHERE a.resume_id = r.id) AS analysis_count,
-        (SELECT COUNT(*) FROM interview i WHERE i.resume_id = r.id) AS interview_count
+        (SELECT COUNT(*) FROM interview i WHERE i.resume_id = r.id) AS interview_count,
+        (SELECT COUNT(*) FROM application ap WHERE ap.resume_id = r.id) AS application_count
        FROM resume r LEFT JOIN job j ON j.id = r.job_id
        ORDER BY r.updated_at DESC`,
     )

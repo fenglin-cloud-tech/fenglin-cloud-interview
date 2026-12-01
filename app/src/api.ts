@@ -3,6 +3,8 @@ import type {
   ApplicationRecord,
   ApplicationStage,
   ApplicationCalendar,
+  ApplicationAnalytics,
+  OfferData,
   BankItem,
   InterviewListItem,
   JdAnalysisRecord,
@@ -348,8 +350,10 @@ export const api = {
     company: string;
     title: string;
     jobId?: number | null;
+    resumeId?: number | null;
     appliedOn: string;
     stage: ApplicationStage;
+    channel?: string;
     note?: string;
     nextActionAt?: string | null;
     nextActionNote?: string;
@@ -360,13 +364,24 @@ export const api = {
       company: string;
       title: string;
       jobId?: number | null;
+      resumeId?: number | null;
       appliedOn: string;
       stage: ApplicationStage;
+      channel?: string;
       note?: string;
       nextActionAt?: string | null;
       nextActionNote?: string;
     },
   ) => put<{ application: ApplicationRecord }>(`/applications/${id}`, body),
+  applicationAnalytics: (from?: string, to?: string) => {
+    const qs = new URLSearchParams();
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
+    const suffix = qs.toString();
+    return request<ApplicationAnalytics>(`/applications/analytics${suffix ? `?${suffix}` : ''}`);
+  },
+  saveApplicationOffer: (id: number, offer: OfferData | null) =>
+    put<{ application: ApplicationRecord }>(`/applications/${id}/offer`, { offer }),
   deleteApplication: (id: number) => del<{ ok: boolean }>(`/applications/${id}`),
   linkApplication: (id: number, kind: 'interview' | 'review', refId: number) =>
     post<{ application: ApplicationRecord }>(`/applications/${id}/links`, { kind, refId }),

@@ -19,6 +19,7 @@ export interface Resume {
   updated_at: string;
   analysis_count?: number;
   interview_count?: number;
+  application_count?: number;
 }
 
 export interface Job {
@@ -424,14 +425,41 @@ export interface ApplicationStageLog {
   changedAt: string;
 }
 
+/** P4 批次 B：Offer 对比。只保存用户填写值，不做税前税后换算与自动推荐。 */
+export interface OfferScores {
+  salary: number | null;
+  city: number | null;
+  growth: number | null;
+  team: number | null;
+  stability: number | null;
+}
+
+export interface OfferData {
+  city: string;
+  salaryMonthly: number | null;
+  salaryAnnual: number | null;
+  monthsPerYear: number | null;
+  signingBonus: number | null;
+  startDate: string;
+  replyBy: string;
+  team: string;
+  pros: string;
+  cons: string;
+  scores: OfferScores;
+}
+
 export interface ApplicationRecord {
   id: number;
   company: string;
   title: string;
   jobId: number | null;
   jobTitle: string | null;
+  resumeId: number | null;
+  resumeTitle: string | null;
   appliedOn: string;
   stage: ApplicationStage;
+  channel: string;
+  offer: OfferData | null;
   note: string;
   nextActionAt: string | null;
   nextActionNote: string;
@@ -449,6 +477,31 @@ export interface ApplicationRecord {
     }[];
     reviews: { id: number; question: string; rating: number; created_at: string }[];
   };
+}
+
+export interface ApplicationAnalyticsBucket {
+  key?: string;
+  resumeId?: number | null;
+  resumeTitle?: string | null;
+  total: number;
+  replied: number;
+  interviewed: number;
+  offered: number;
+  firstReplyMedianDays: number | null;
+}
+
+export interface ApplicationAnalytics {
+  from: string | null;
+  to: string | null;
+  total: number;
+  excludedWithdrawn: number;
+  funnel: { replied: number; interviewed: number; offered: number; unreplied: number };
+  firstReplyMedianDays: number | null;
+  byChannel: ApplicationAnalyticsBucket[];
+  byJobType: ApplicationAnalyticsBucket[];
+  byMonth: ApplicationAnalyticsBucket[];
+  byResume: ApplicationAnalyticsBucket[];
+  coverage: { linked: number; total: number };
 }
 
 export interface ApplicationCalendarEvent {

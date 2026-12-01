@@ -18,10 +18,12 @@ export const BACKUP_ROUTER = Router();
 const BACKUP_APP = 'fenglin-cloud-interview';
 /**
  * v2 起新增 application_stage_log，并给 resume / application 增加可选列。
- * 导入仍接受 v1：旧备份缺失的字段按空值处理，不影响既有数据。
+ * v3 起 application 增加 resume_id / channel / offer_json（P4 批次 B）。
+ * 导入仍接受 v1 / v2：旧备份缺失的字段按空值处理，不影响既有数据；
+ * 旧投递不会被猜测简历版本，保持「未关联」。
  */
-const BACKUP_VERSION = 2;
-const SUPPORTED_VERSIONS = [1, 2];
+const BACKUP_VERSION = 3;
+const SUPPORTED_VERSIONS = [1, 2, 3];
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const LIMITS = {
   jobs: 2000,
@@ -252,11 +254,14 @@ function parseRows(file: BackupFile) {
       company: str(r.company, 120, `applications[${i}].company`, true),
       title: str(r.title, 160, `applications[${i}].title`, true),
       job_id: int(r.job_id, `applications[${i}].job_id`, { min: 1, nullable: true }),
+      resume_id: int(r.resume_id, `applications[${i}].resume_id`, { min: 1, nullable: true }),
       applied_on: appliedOn,
       stage,
+      channel: str(r.channel, 20, `applications[${i}].channel`),
       note: str(r.note, 5000, `applications[${i}].note`),
       next_action_at: nullableStr(r.next_action_at, 10, `applications[${i}].next_action_at`),
       next_action_note: str(r.next_action_note, 500, `applications[${i}].next_action_note`),
+      offer_json: jsonStr(r.offer_json, 20_000, `applications[${i}].offer_json`),
       created_at: isoish(r.created_at, `applications[${i}].created_at`, true),
       updated_at: isoish(r.updated_at, `applications[${i}].updated_at`, true),
     };
@@ -373,9 +378,16 @@ function parseRows(file: BackupFile) {
   if (validTasks.length < reviewTasks.length) warnings.push('有复习任务引用了备份中不存在的题目/复盘，已跳过');
 
   const appIds = new Set(applications.map((a) => a.id));
+  let clearedResumeLinks = 0;
   for (const a of applications) {
     if (a.job_id && !jobIds.has(a.job_id)) a.job_id = null;
+    // 备份中的简历版本不存在时置空按「未关联」处理，不做任何猜测。
+    if (a.resume_id && !resumeIds.has(a.resume_id)) {
+      a.resume_id = null;
+      clearedResumeLinks += 1;
+    }
   }
+  if (clearedResumeLinks > 0) warnings.push('有投递关联的简历版本不在备份中，已按未关联处理');
   const validStageLog = applicationStageLog.filter((l) => appIds.has(l.application_id));
   if (validStageLog.length < applicationStageLog.length) warnings.push('有阶段历史指向备份中不存在的投递，已跳过');
   const seenLinks = new Set<string>();
@@ -672,17 +684,20 @@ function writeOverwrite(parsed: ReturnType<typeof parseRows>, profile: BackupFil
   }
   for (const a of parsed.applications) {
     db.prepare(
-      'INSERT INTO application (id, company, title, job_id, applied_on, stage, note, next_action_at, next_action_note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO application (id, company, title, job_id, resume_id, applied_on, stage, channel, note, next_action_at, next_action_note, offer_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ).run(
       a.id,
       a.company,
       a.title,
       a.job_id,
+      a.resume_id,
       a.applied_on,
       a.stage,
+      a.channel,
       a.note,
       a.next_action_at,
       a.next_action_note,
+      a.offer_json,
       a.created_at,
       a.updated_at,
     );
@@ -797,17 +812,20 @@ function writeMerge(parsed: ReturnType<typeof parseRows>, profile: BackupFile['p
   for (const a of parsed.applications) {
     const r = db
       .prepare(
-        'INSERT INTO application (company, title, job_id, applied_on, stage, note, next_action_at, next_action_note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO application (company, title, job_id, resume_id, applied_on, stage, channel, note, next_action_at, next_action_note, offer_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
       .run(
         a.company,
         a.title,
         a.job_id ? jobMap.get(a.job_id) ?? null : null,
+        a.resume_id ? resumeMap.get(a.resume_id) ?? null : null,
         a.applied_on,
         a.stage,
+        a.channel,
         a.note,
         a.next_action_at,
         a.next_action_note,
+        a.offer_json,
         a.created_at,
         a.updated_at,
       );
