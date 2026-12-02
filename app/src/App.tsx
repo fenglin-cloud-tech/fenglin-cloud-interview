@@ -32,6 +32,8 @@ const ProfilePage = lazy(() => import('./pages/ProfilePage').then((m) => ({ defa
 const Privacy = lazy(() => import('./pages/Privacy').then((m) => ({ default: m.Privacy })));
 const Backup = lazy(() => import('./pages/Backup').then((m) => ({ default: m.Backup })));
 const Applications = lazy(() => import('./pages/Applications').then((m) => ({ default: m.Applications })));
+const Materials = lazy(() => import('./pages/Materials').then((m) => ({ default: m.Materials })));
+const CompanyNotes = lazy(() => import('./pages/CompanyNotes').then((m) => ({ default: m.CompanyNotes })));
 const Offers = lazy(() => import('./pages/Offers').then((m) => ({ default: m.Offers })));
 const ImportResume = lazy(() => import('./pages/ImportResume').then((m) => ({ default: m.ImportResume })));
 const PrintResume = lazy(() => import('./pages/PrintResume').then((m) => ({ default: m.PrintResume })));
@@ -94,6 +96,8 @@ export function App() {
                 <Route path="privacy" element={<Privacy />} />
                 <Route path="backup" element={<Backup />} />
                 <Route path="applications" element={<Applications />} />
+                <Route path="materials" element={<Materials />} />
+                <Route path="company-notes" element={<CompanyNotes />} />
                 <Route path="offers" element={<Offers />} />
                 <Route path="*" element={<NotFound />} />
               </Route>

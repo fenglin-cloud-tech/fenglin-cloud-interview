@@ -8,12 +8,14 @@ import type { FeedbackResult, ReportResult } from '../schemas.js';
 import {
   FOLLOWUP_FOCUS_LABEL,
   ROUNDS,
+  effectiveMaxDepth,
+  effectiveThreshold,
+  isDifficultyKey,
   isPresetKey,
-  presetByKey,
   roundByKey,
   roundsForPreset,
 } from '../interview-plan.js';
-import type { InterviewLanguage, PresetKey } from '../interview-plan.js';
+import type { DifficultyKey, InterviewLanguage, PresetKey } from '../interview-plan.js';
 import {
   COMMON_QUESTIONS,
   COMMON_SOURCE,
@@ -131,6 +133,7 @@ interface SeedInfo {
   bank: string[];
   language: InterviewLanguage;
   preset: PresetKey;
+  difficulty: DifficultyKey;
 }
 
 /** seed_json 兼容两种格式：旧题库模式存 string[]，新模式存 {source, direction, language, preset}。 */
@@ -142,6 +145,7 @@ function seedOf(iv: InterviewRow): SeedInfo {
       bank: raw.filter((x): x is string => typeof x === 'string'),
       language: 'zh',
       preset: 'standard',
+      difficulty: 'standard',
     };
   }
   if (raw && typeof raw === 'object') {
@@ -150,6 +154,7 @@ function seedOf(iv: InterviewRow): SeedInfo {
       direction?: unknown;
       language?: unknown;
       preset?: unknown;
+      difficulty?: unknown;
       questions?: unknown;
       bank?: unknown;
     };
@@ -166,9 +171,16 @@ function seedOf(iv: InterviewRow): SeedInfo {
       bank: bankRaw.filter((x): x is string => typeof x === 'string'),
       language: o.language === 'en' ? 'en' : 'zh',
       preset: isPresetKey(o.preset) ? o.preset : 'standard',
+      difficulty: isDifficultyKey(o.difficulty) ? o.difficulty : 'standard',
     };
   }
-  return { source: iv.mode === 'bank' ? 'bank' : 'resume', bank: [], language: 'zh', preset: 'standard' };
+  return {
+    source: iv.mode === 'bank' ? 'bank' : 'resume',
+    bank: [],
+    language: 'zh',
+    preset: 'standard',
+    difficulty: 'standard',
+  };
 }
 
 function planFor(iv: InterviewRow): PlanRound[] {
@@ -236,8 +248,45 @@ async function makeQuestion(
   const jobTitle = jobTitleOf(iv.job_id);
   const jd = jobJdOf(iv.job_id);
   const seed = seedOf(iv);
-  // 自我介绍与反问环节用固定题面，保证「分轮次」稳定，不让模型跑偏成专业题
-  if (roundKey === 'intro' || roundKey === 'reverse') {
+  // 自我介绍与反问环节用固定题面，保证「分轮次」稳定，不让模型跑偏成专业题。
+  // 同一份简历在不同角色下，开场问法必须明显不同，所以这里按 preset 覆写。
+  if (roundKey === 'intro') {
+    const role = jobTitle || '这个岗位';
+    const intro: Record<string, { question: string; focus: string }> = seed.language === 'en'
+      ? {
+          technical: {
+            question: `In one minute, walk me through the most relevant project on your resume: your own part, the key trade-off, and the result.`,
+            focus: 'Project depth',
+          },
+          hr: {
+            question: `Give me a one-minute introduction focused on why you applied for ${role}, how stable you plan to be, and what you want to grow into.`,
+            focus: 'Motivation and stability',
+          },
+          stress: {
+            question: `Forty-five seconds, lead with the point: who are you, and what is the single strongest evidence that you can do ${role}?`,
+            focus: 'Directness under pressure',
+          },
+        }
+      : {
+          technical: {
+            question: `请用 1 分钟讲一个你简历里最相关的项目：你个人负责哪一部分、其中一个技术取舍是什么、最后结果怎么样。`,
+            focus: '项目细节与个人贡献',
+          },
+          hr: {
+            question: `请用 1 分钟做个自我介绍，重点说说你为什么投「${role}」、希望在这里待多久，以及你未来想往什么方向发展。`,
+            focus: '动机与稳定性',
+          },
+          stress: {
+            question: `45 秒，直接说重点：你是谁，最能证明你能胜任「${role}」的一件事是什么？`,
+            focus: '压力下的直接表达',
+          },
+        };
+    const picked = intro[seed.preset];
+    if (picked) return { question: picked.question, focus: picked.focus, source: 'builtin' };
+    const q = localQuestion({ roundKey, resumeText, jobTitle, asked, language: seed.language });
+    return { question: q.question, focus: q.focus, source: 'builtin' };
+  }
+  if (roundKey === 'reverse') {
     const q = localQuestion({ roundKey, resumeText, jobTitle, asked, language: seed.language });
     return { question: q.question, focus: q.focus, source: 'builtin' };
   }
@@ -280,6 +329,7 @@ async function makeQuestion(
         experiences: experienceSnippet(iv.job_id),
         language: seed.language,
         preset: seed.preset,
+        difficulty: seed.difficulty,
       }),
       { tag: `question-${roundKey}`, temperature: 0.75, maxTokens: 500 },
     );
@@ -337,6 +387,7 @@ function sessionPayload(ivId: number) {
       ...iv,
       language: seedInfo.language,
       preset: seedInfo.preset,
+      difficulty: seedInfo.difficulty,
       report: parseJson<ReportResult | null>(iv.report_json, null),
       seed: parseJson<unknown>(iv.seed_json, []),
     },
@@ -413,6 +464,96 @@ interviewRouter.get('/interviews', (req, res) => {
     .all(...params, limit);
   const nextCursor = rows.length === limit ? (rows[rows.length - 1] as { id: number }).id : null;
   res.json({ interviews: rows, nextCursor });
+});
+
+/** 轮次准备包：按上一轮表现与反馈，给出下一轮由谁面、侧重什么。 */
+const ROUND_TEMPLATES = [
+  {
+    no: 1,
+    name: '一面',
+    interviewer: '同组工程师 / 技术负责人',
+    focus: '项目细节、基础能力与真实贡献',
+    tips: ['把简历里最相关的项目按「背景-动作-结果」各准备 1 分钟版本', '每个数字都准备好来源与统计口径'],
+  },
+  {
+    no: 2,
+    name: '二面',
+    interviewer: '部门主管 / 交叉面面试官',
+    focus: '技术深度、取舍理由与问题解决过程',
+    tips: ['准备一个失败或返工的项目，讲清你如何定位和修正', '对上一轮被追问的点准备第二层细节'],
+  },
+  {
+    no: 3,
+    name: '三面',
+    interviewer: '技术总监 / 业务负责人',
+    focus: '系统设计、业务理解与优先级判断',
+    tips: ['练习把一个需求拆成模块、接口与风险', '准备「如果重做一次会怎么改」的答案'],
+  },
+  {
+    no: 4,
+    name: 'HR 面 / 终面',
+    interviewer: 'HRBP / 部门负责人',
+    focus: '求职动机、稳定性、岗位匹配与薪资预期',
+    tips: ['准备 30 秒 / 1 分钟 / 2 分钟三版自我介绍', '想清楚为什么这家公司、为什么这个岗位、能待多久'],
+  },
+];
+
+interviewRouter.get('/interviews/round-brief', (req, res) => {
+  const jobId = req.query.jobId ? Number(req.query.jobId) : null;
+  const job = jobId
+    ? (db.prepare('SELECT id, title, company FROM job WHERE id = ?').get(jobId) as
+        | { id: number; title: string; company: string }
+        | undefined)
+    : undefined;
+  const lastStmt = db.prepare(
+    `SELECT id, overall_score, ended_at, report_json, seed_json FROM interview
+     WHERE status = 'finished' ${jobId ? 'AND job_id = ?' : ''}
+     ORDER BY COALESCE(ended_at, started_at) DESC, id DESC LIMIT 1`,
+  );
+  const last = (jobId ? lastStmt.get(jobId) : lastStmt.get()) as
+    | { id: number; overall_score: number | null; ended_at: string | null; report_json: string | null; seed_json: string | null }
+    | undefined;
+  const finishedCount = jobId
+    ? (db
+        .prepare("SELECT COUNT(*) AS n FROM interview WHERE status = 'finished' AND job_id = ?")
+        .get(jobId) as { n: number }).n
+    : (db.prepare("SELECT COUNT(*) AS n FROM interview WHERE status = 'finished'").get() as { n: number }).n;
+  const round = ROUND_TEMPLATES[Math.min(finishedCount, ROUND_TEMPLATES.length - 1)];
+  const report = last ? parseJson<{ weaknesses?: string[]; reviewPoints?: string[]; summary?: string }>(last.report_json, {}) : {};
+  const lastQuestions = last
+    ? (db
+        .prepare(
+          `SELECT question FROM interview_turn WHERE interview_id = ? AND answer IS NOT NULL ORDER BY seq DESC LIMIT 6`,
+        )
+        .all(last.id) as { question: string }[]).map((row) => row.question)
+    : [];
+  const jdMissing = jobId
+    ? (() => {
+        const row = db.prepare('SELECT result_json FROM jd_analysis WHERE job_id = ? ORDER BY id DESC LIMIT 1').get(jobId) as
+          | { result_json: string }
+          | undefined;
+        if (!row) return [] as string[];
+        const result = parseJson<{ missingKeywords?: string[] }>(row.result_json, {});
+        return (result.missingKeywords || []).filter(Boolean).slice(0, 5);
+      })()
+    : [];
+  res.json({
+    job: job || null,
+    round,
+    basedOn: last
+      ? {
+          interviewId: last.id,
+          score: last.overall_score,
+          endedAt: last.ended_at,
+          preset: parseJson<{ preset?: string }>(last.seed_json, {}).preset || 'standard',
+        }
+      : null,
+    weaknesses: (report.weaknesses || []).filter(Boolean).slice(0, 4),
+    reviewPoints: (report.reviewPoints || []).filter(Boolean).slice(0, 4),
+    summary: report.summary || '',
+    lastQuestions,
+    jdMissing,
+  });
 });
 
 interviewRouter.get('/interviews/:id', (req, res) => {
@@ -532,11 +673,12 @@ interviewRouter.post(
     const now = nowIso();
     const language: InterviewLanguage = body.language === 'en' ? 'en' : 'zh';
     const preset: PresetKey = isPresetKey(body.preset) ? body.preset : 'standard';
+    const difficulty: DifficultyKey = isDifficultyKey(body.difficulty) ? body.difficulty : 'standard';
     const firstRound = mode === 'bank' ? 'practice' : ROUNDS[0].key;
     const seedPayload =
       mode === 'bank'
-        ? JSON.stringify({ source: 'bank', language, preset, questions: seeds })
-        : JSON.stringify({ source: mode, direction: direction ?? null, language, preset });
+        ? JSON.stringify({ source: 'bank', language, preset, difficulty, questions: seeds })
+        : JSON.stringify({ source: mode, direction: direction ?? null, language, preset, difficulty });
     const info = db
       .prepare(
         'INSERT INTO interview (resume_id, job_id, mode, status, round_key, question_index, seed_json, started_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)',
@@ -573,6 +715,7 @@ async function runAnswerJob(id: number, turnId: number, answer: string) {
         depth: turn.depth,
         language,
         preset: seedOf(iv).preset,
+        difficulty: seedOf(iv).difficulty,
       }),
       { tag: `feedback-${turn.round_key}`, temperature: 0.4, maxTokens: 1800 },
     );
@@ -592,11 +735,12 @@ async function runAnswerJob(id: number, turnId: number, answer: string) {
     .prepare('SELECT COUNT(*) AS n FROM interview_turn WHERE interview_id = ? AND answer IS NOT NULL')
     .get(id) as { n: number };
   // 追问：层数与阈值由面试预设决定（压力面更易追问，HR 面更克制），方向限定为项目细节 / 数据来源 / 个人贡献
-  const presetDef = presetByKey(seedOf(iv).preset);
+  const seedNow = seedOf(iv);
+  const maxDepth = effectiveMaxDepth(seedNow.preset, seedNow.difficulty);
+  const threshold = effectiveThreshold(seedNow.preset, seedNow.difficulty);
   const followable =
     turn.round_key === 'professional' || turn.round_key === 'behavioral' || turn.round_key === 'practice';
-  const canFollow =
-    followable && turn.depth < presetDef.maxDepth && score < presetDef.followupThreshold && answeredCount.n + 1 < 18;
+  const canFollow = followable && turn.depth < maxDepth && score < threshold && answeredCount.n + 1 < 18;
   if (canFollow && !feedback.followup) {
     // 模型有时只评不追问；这里用规则补一个方向明确的追问，保证弱回答能稳定触发
     feedback.followup = buildFallbackFollowup({
@@ -870,6 +1014,7 @@ async function runFinishJob(id: number) {
         jobTitle: jobTitleOf(iv.job_id),
         language,
         preset: seedOf(iv).preset,
+        difficulty: seedOf(iv).difficulty,
         turns: turns.map((t) => ({
           round: roundByKey(t.round_key, language).name,
           question: t.question,

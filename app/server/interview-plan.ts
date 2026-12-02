@@ -36,7 +36,7 @@ export const TOTAL_BASE_QUESTIONS = ROUNDS.reduce((s, r) => s + r.count, 0);
 
 /* ---------------- MOD-09：面试预设 ---------------- */
 
-export type PresetKey = 'standard' | 'hr' | 'stress' | 'behavioral';
+export type PresetKey = 'technical' | 'standard' | 'hr' | 'stress' | 'behavioral';
 
 export interface PresetDef {
   key: PresetKey;
@@ -53,6 +53,16 @@ export interface PresetDef {
 }
 
 export const PRESETS: PresetDef[] = [
+  {
+    key: 'technical',
+    name: '技术面',
+    desc: '围绕简历项目连续追细节：怎么做的、为什么这么做、数据从哪来',
+    rounds: ['intro', 'professional', 'behavioral', 'reverse'],
+    counts: { professional: 4, behavioral: 1 },
+    followupThreshold: 75,
+    maxDepth: 3,
+    tone: 'technical',
+  },
   {
     key: 'standard',
     name: '标准面',
@@ -96,7 +106,52 @@ export const PRESETS: PresetDef[] = [
 ];
 
 export function isPresetKey(value: unknown): value is PresetKey {
-  return value === 'standard' || value === 'hr' || value === 'stress' || value === 'behavioral';
+  return (
+    value === 'technical' ||
+    value === 'standard' ||
+    value === 'hr' ||
+    value === 'stress' ||
+    value === 'behavioral'
+  );
+}
+
+/* ---------------- 难度：温和 / 标准 / 高压 ---------------- */
+
+export type DifficultyKey = 'gentle' | 'standard' | 'high';
+
+export interface DifficultyDef {
+  key: DifficultyKey;
+  name: string;
+  desc: string;
+  thresholdDelta: number;
+  depthDelta: number;
+}
+
+export const DIFFICULTIES: DifficultyDef[] = [
+  { key: 'gentle', name: '温和', desc: '允许补充和停顿，追问更少，先建立表达信心', thresholdDelta: 8, depthDelta: -1 },
+  { key: 'standard', name: '标准', desc: '常规校招强度，答得含糊才会追问', thresholdDelta: 0, depthDelta: 0 },
+  { key: 'high', name: '高压', desc: '更快打断、更密集追问，适合冲刺真实高压场', thresholdDelta: -8, depthDelta: 1 },
+];
+
+export function isDifficultyKey(value: unknown): value is DifficultyKey {
+  return value === 'gentle' || value === 'standard' || value === 'high';
+}
+
+export function difficultyByKey(key: string | undefined): DifficultyDef {
+  return DIFFICULTIES.find((d) => d.key === key) || DIFFICULTIES[1];
+}
+
+/** 角色阈值 + 难度偏移，限制在 20-100、追问 0-4 层。 */
+export function effectiveThreshold(preset: PresetKey, difficulty: DifficultyKey): number {
+  const def = presetByKey(preset);
+  const delta = difficultyByKey(difficulty).thresholdDelta;
+  return Math.max(20, Math.min(100, def.followupThreshold + delta));
+}
+
+export function effectiveMaxDepth(preset: PresetKey, difficulty: DifficultyKey): number {
+  const def = presetByKey(preset);
+  const delta = difficultyByKey(difficulty).depthDelta;
+  return Math.max(0, Math.min(4, def.maxDepth + delta));
 }
 
 export function presetByKey(key: string | undefined): PresetDef {

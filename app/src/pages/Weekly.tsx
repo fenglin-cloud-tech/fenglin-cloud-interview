@@ -5,6 +5,7 @@ import { useApp } from '../state';
 import type { WeeklyReport } from '../types';
 import { formatDateTime } from '../lib/format';
 import { openPrintView } from '../lib/download';
+import { RhythmPanel } from '../components/RhythmPanel';
 import {
   Button,
   Card,
@@ -77,6 +78,8 @@ export function Weekly() {
           </div>
         }
       />
+
+      <RhythmPanel onSaved={() => load()} />
 
       <div className="weekly-range">
         <label className="weekly-date">

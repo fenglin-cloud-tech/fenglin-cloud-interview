@@ -170,6 +170,61 @@ reviewRouter.post('/reviews', (req, res) => {
   res.status(201).json({ review: db.prepare('SELECT * FROM review WHERE id = ?').get(Number(info.lastInsertRowid)) });
 });
 
+/** 复盘新题一键入库：题目 + 我的回答 + 改进点 + 来源公司与岗位一起带走。 */
+reviewRouter.post('/reviews/:id/to-bank', (req, res) => {
+  const id = idOf(req);
+  const row = db
+    .prepare(
+      `SELECT rv.*, j.title AS job_title, j.company AS job_company
+       FROM review rv LEFT JOIN job j ON j.id = rv.job_id WHERE rv.id = ?`,
+    )
+    .get(id) as
+    | (Record<string, unknown> & { question: string; my_answer: string; improvement: string; rating: number; job_id: number | null; job_title: string | null; job_company: string | null })
+    | undefined;
+  if (!row) throw new HttpError(404, '复盘记录不存在');
+  const existing = db.prepare('SELECT * FROM bank_item WHERE question = ?').get(row.question) as
+    | { id: number }
+    | undefined;
+  if (existing) {
+    db.prepare(
+      `UPDATE bank_item SET answer_note = ?, improvement_note = ?, company = ?, job_id = COALESCE(job_id, ?),
+       weak = CASE WHEN ? <= 2 THEN 1 ELSE weak END WHERE id = ?`,
+    ).run(
+      row.my_answer || '',
+      row.improvement || '',
+      row.job_company || '',
+      row.job_id,
+      Number(row.rating),
+      existing.id,
+    );
+    res.json({
+      created: false,
+      item: db.prepare('SELECT * FROM bank_item WHERE id = ?').get(existing.id),
+    });
+    return;
+  }
+  const info = db
+    .prepare(
+      `INSERT INTO bank_item
+       (question, category, job_id, source, weak, ask_count, created_at, answer_note, improvement_note, company)
+       VALUES (?, ?, ?, 'review', ?, 0, ?, ?, ?, ?)`,
+    )
+    .run(
+      row.question,
+      '复盘',
+      row.job_id,
+      Number(row.rating) <= 2 ? 1 : 0,
+      nowIso(),
+      row.my_answer || '',
+      row.improvement || '',
+      row.job_company || '',
+    );
+  res.status(201).json({
+    created: true,
+    item: db.prepare('SELECT * FROM bank_item WHERE id = ?').get(Number(info.lastInsertRowid)),
+  });
+});
+
 reviewRouter.put('/reviews/:id', (req, res) => {
   const id = idOf(req);
   const existing = db.prepare('SELECT * FROM review WHERE id = ?').get(id) as Record<string, unknown> | undefined;
@@ -282,7 +337,7 @@ reviewRouter.get('/bank', (req, res) => {
       `SELECT b.*, t.due_at AS next_review_at, t.stage AS review_stage
        FROM bank_item b
        LEFT JOIN review_task t ON t.kind = 'bank' AND t.ref_id = b.id
-       ${where} ORDER BY b.weak DESC, b.id DESC LIMIT ?`,
+       ${where} ORDER BY (b.source = 'review') DESC, b.weak DESC, b.id DESC LIMIT ?`,
     )
     .all(...params, limit);
   const nextCursor = items.length === limit ? (items[items.length - 1] as { id: number }).id : null;

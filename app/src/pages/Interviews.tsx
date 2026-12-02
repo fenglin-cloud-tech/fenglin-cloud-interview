@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { RoundBriefCard } from '../components/RoundBriefCard';
 import { useApp } from '../state';
-import type { BankItem, InterviewListItem } from '../types';
+import type { BankItem, CompanyReminder, InterviewListItem } from '../types';
 import { ROUND_LABEL, formatDateTime, relativeTime } from '../lib/format';
 import { detectTextLanguage } from '../lib/lang';
 import {
@@ -26,11 +27,16 @@ const FALLBACK_DIRECTIONS = [
   { key: 'operations', label: '运营', desc: '', count: 12 },
 ];
 
-const PRESET_OPTIONS: { key: 'standard' | 'hr' | 'stress' | 'behavioral'; name: string; desc: string }[] = [
-  { key: 'standard', name: '标准面', desc: '四轮完整流程，最接近常规校招。' },
-  { key: 'hr', name: 'HR 面', desc: '重点看动机、稳定性、沟通与团队协作。' },
-  { key: 'stress', name: '压力面', desc: '高压追问，几乎每个回答都会被继续深挖。' },
-  { key: 'behavioral', name: '行为面', desc: '全行为题，重点看 STAR 与复盘深度。' },
+const PRESET_OPTIONS: { key: 'technical' | 'hr' | 'stress'; name: string; desc: string }[] = [
+  { key: 'technical', name: '技术面', desc: '追项目细节、技术取舍与数据来源，同一份简历会问得更深。' },
+  { key: 'hr', name: 'HR 面', desc: '问动机、稳定性、沟通与团队协作，偏行为细节。' },
+  { key: 'stress', name: '压力面', desc: '快节奏打断、质疑含糊表述，追问「还有呢」。' },
+];
+
+const DIFFICULTY_OPTIONS: { key: 'gentle' | 'standard' | 'high'; name: string; desc: string }[] = [
+  { key: 'gentle', name: '温和', desc: '允许补充和停顿，追问更少。' },
+  { key: 'standard', name: '标准', desc: '常规校招强度，含糊才追问。' },
+  { key: 'high', name: '高压', desc: '更快打断、更密集追问。' },
 ];
 
 export function Interviews() {
@@ -53,13 +59,15 @@ export function Interviews() {
   // 从英文简历进入（?lang=en）时直接选中英文面试；用户手动切换后不再自动改。
   const [language, setLanguage] = useState<'zh' | 'en'>(params.get('lang') === 'en' ? 'en' : 'zh');
   const [languageTouched, setLanguageTouched] = useState(false);
-  const [preset, setPreset] = useState<'standard' | 'hr' | 'stress' | 'behavioral'>('standard');
+  const [preset, setPreset] = useState<'technical' | 'hr' | 'stress'>('technical');
+  const [difficulty, setDifficulty] = useState<'gentle' | 'standard' | 'high'>('standard');
   const [direction, setDirection] = useState('backend');
   const [common, setCommon] = useState<Awaited<ReturnType<typeof api.commonQuestions>> | null>(null);
   const [bankItems, setBankItems] = useState<BankItem[]>([]);
   const [selected, setSelected] = useState<number[]>([]);
   const [starting, setStarting] = useState(false);
   const [confirmDel, setConfirmDel] = useState<InterviewListItem | null>(null);
+  const [reminder, setReminder] = useState<CompanyReminder | null>(null);
 
   const load = (cursor?: number | null) => {
     const appending = !!cursor;
@@ -123,13 +131,31 @@ export function Interviews() {
     api.commonQuestions().then(setCommon).catch(() => setCommon(null));
   }, []);
 
+  // 同类岗位再出现时，提醒之前的公司体验与坑点。
+  useEffect(() => {
+    const job = jobId ? jobs.find((j) => j.id === jobId) : null;
+    if (!job) {
+      setReminder(null);
+      return;
+    }
+    api
+      .companyReminder(job.company, job.title)
+      .then((r) => setReminder(r.matched ? r : null))
+      .catch(() => setReminder(null));
+  }, [jobId, jobs]);
+
   useEffect(() => {
     if (mode !== 'bank') return;
     api
       .bank()
       .then((r) => {
         setBankItems(r.items);
-        setSelected(r.items.filter((i) => i.weak === 1).map((i) => i.id).slice(0, 5));
+        // 复盘新题优先：先选来源为 review 的题，其余用薄弱题补齐。
+        const preferred = [...r.items]
+          .sort((a, b) => Number(b.source === 'review') - Number(a.source === 'review') || b.weak - a.weak)
+          .filter((item) => item.source === 'review' || item.weak === 1)
+          .slice(0, 5);
+        setSelected(preferred.map((i) => i.id));
       })
       .catch(() => setBankItems([]));
   }, [mode]);
@@ -147,6 +173,7 @@ export function Interviews() {
         jobId,
         language,
         preset,
+        difficulty,
         bankIds: mode === 'bank' ? selected : undefined,
       });
       navigate(`/interviews/${session.interview.id}/session`);
@@ -180,8 +207,17 @@ export function Interviews() {
       <PageHeader
         eyebrow="模块 2 · 模拟面试"
         title="开一场针对你简历的面试"
-        desc="可以只用简历题，也可以混入按岗位方向整理的常见题。四轮推进，追问最多两层，答完逐题给三维反馈。"
+        desc="先选角色与难度，再开一场针对简历的面试；四轮推进，答完逐题给三维反馈，并生成下一轮准备包。"
       />
+
+      <RoundBriefCard jobId={jobId} />
+
+      {reminder && (
+        <Callout tone={reminder.avgScore != null && reminder.avgScore <= 2.5 ? 'warn' : 'info'}>
+          {reminder.message}
+          {reminder.pitfalls?.length ? ` 历史坑点：${reminder.pitfalls.join('；')}。` : ''}
+        </Callout>
+      )}
 
       <div className="interview-top">
         <Card className="setup-card" title="新建面试" subtitle="选简历 → 选岗位 → 开始。岗位可留空，题目会更通用。">
@@ -248,6 +284,23 @@ export function Interviews() {
             ))}
           </div>
           <p className="muted small">{PRESET_OPTIONS.find((p) => p.key === preset)?.desc}</p>
+
+          <div className="row between wrap gap-8">
+            <span className="muted small">面试难度</span>
+            <div className="seg seg-wrap" role="group" aria-label="面试难度">
+              {DIFFICULTY_OPTIONS.map((d) => (
+                <button
+                  key={d.key}
+                  className={difficulty === d.key ? 'on' : ''}
+                  aria-pressed={difficulty === d.key}
+                  onClick={() => setDifficulty(d.key)}
+                >
+                  {d.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="muted small">{DIFFICULTY_OPTIONS.find((d) => d.key === difficulty)?.desc}</p>
 
           <div className="seg seg-wrap" role="group" aria-label="出题方式">
             <button className={mode === 'resume' ? 'on' : ''} aria-pressed={mode === 'resume'} onClick={() => setMode('resume')}>

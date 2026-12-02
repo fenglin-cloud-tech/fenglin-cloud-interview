@@ -42,6 +42,13 @@ import type {
   ReviewAttribution,
   ApplicationStagnation,
   HealthData,
+  RoundBrief,
+  MaterialItem,
+  MaterialSummary,
+  MaterialCheck,
+  CompanyExperience,
+  CompanyReminder,
+  RhythmData,
 } from './types';
 import { recordBackupWrite } from './lib/backup-reminder';
 
@@ -209,6 +216,9 @@ export const api = {
 
   growth: () => request<GrowthStats>('/stats/growth'),
   healthStats: () => request<HealthData>('/stats/health'),
+  rhythm: () => request<RhythmData>('/stats/rhythm'),
+  rhythmCheckin: (body: { week?: string; status?: string; prepMinutes?: number; note?: string }) =>
+    post<{ checkin: { week: string; status: string; prepMinutes: number; note: string } }>('/rhythm/checkin', body),
   dossier: () => request<Dossier>('/dossier'),
   exportBackup: async () => {
     const res = await fetch('/api/backup/export');
@@ -565,7 +575,8 @@ export const api = {
     jobId?: number | null;
     bankIds?: number[];
     language?: 'zh' | 'en';
-    preset?: 'standard' | 'hr' | 'stress' | 'behavioral';
+    preset?: 'technical' | 'standard' | 'hr' | 'stress' | 'behavioral';
+    difficulty?: 'gentle' | 'standard' | 'high';
   }) => post<Session>('/interviews', body),
   session: (id: number) => request<Session>(`/interviews/${id}`),
   answer: (id: number, body: { turnId: number; answer: string }) =>
@@ -625,6 +636,38 @@ export const api = {
   ) => put<{ review: ReviewItem }>(`/reviews/${id}`, body),
   deleteReview: (id: number) => del<{ ok: boolean }>(`/reviews/${id}`),
   reviewAttribution: () => request<ReviewAttribution>('/reviews/attribution'),
+  reviewToBank: (id: number) => post<{ created: boolean; item: BankItem }>(`/reviews/${id}/to-bank`),
+  roundBrief: (jobId?: number | null) =>
+    request<RoundBrief>(`/interviews/round-brief${jobId ? `?jobId=${jobId}` : ''}`),
+  materials: () => request<{ items: MaterialItem[]; summary: MaterialSummary; checkedAt: string }>('/materials'),
+  createMaterial: (body: { name: string; category?: string; available?: boolean; expiresOn?: string | null; note?: string }) =>
+    post<{ item: MaterialItem }>('/materials', body),
+  updateMaterial: (
+    id: number,
+    body: { name?: string; category?: string; available?: boolean; expiresOn?: string | null; note?: string },
+  ) => put<{ item: MaterialItem }>(`/materials/${id}`, body),
+  deleteMaterial: (id: number) => del<{ ok: boolean }>(`/materials/${id}`),
+  checkMaterials: () => post<MaterialCheck>('/materials/check'),
+  companyExperiences: () =>
+    request<{ items: CompanyExperience[]; companies: { company: string; count: number; avgScore: number; lastAt: string }[] }>(
+      '/company-experience',
+    ),
+  createCompanyExperience: (body: {
+    company: string;
+    jobId?: number | null;
+    interviewId?: number | null;
+    score: number;
+    rounds?: number;
+    waitMinutes?: number;
+    punctual?: boolean;
+    gaveFeedback?: boolean;
+    note?: string;
+  }) => post<{ item: CompanyExperience }>('/company-experience', body),
+  deleteCompanyExperience: (id: number) => del<{ ok: boolean }>(`/company-experience/${id}`),
+  companyReminder: (company: string, jobTitle?: string) =>
+    request<CompanyReminder>(
+      `/company-experience/reminder?company=${encodeURIComponent(company)}&jobTitle=${encodeURIComponent(jobTitle || '')}`,
+    ),
   exportReviews: () => request<{ markdown: string; count: number }>('/reviews/export'),
   reviewFromInterview: (id: number, includeFollowups = false) =>
     post<{ created: number }>(`/reviews/from-interview/${id}`, { includeFollowups }),

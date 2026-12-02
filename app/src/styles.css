@@ -8502,3 +8502,87 @@ select.input {
 .consistency-list li {
   color: #9a5b1f;
 }
+
+/* ── 材料包 / 公司体验 / 求职节奏 ───────────────────────── */
+
+.material-list,
+.experience-note-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.material-list li,
+.experience-note-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px dashed var(--line, #e4ded2);
+  padding-bottom: 10px;
+}
+
+.material-list li:last-child,
+.experience-note-list li:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.experience-note-list li {
+  display: grid;
+  gap: 4px;
+}
+
+.material-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.material-check span {
+  display: grid;
+  gap: 2px;
+}
+
+.rhythm-weeks {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.rhythm-week {
+  border: 1px solid var(--line, #e4ded2);
+  border-radius: 8px;
+  padding: 9px 12px;
+  display: grid;
+  gap: 5px;
+}
+
+.rhythm-week.current {
+  border-color: var(--ink, #1f1c18);
+  background: rgba(31, 28, 24, 0.03);
+}
+
+.rhythm-week-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.rhythm-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted, #6b655c);
+}
+
+.rhythm-checkin {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--line, #e4ded2);
+  padding-top: 12px;
+}

@@ -178,13 +178,8 @@ export function Reviews() {
 
   const toBank = async (r: ReviewItem) => {
     try {
-      await api.createBankItem({
-        question: r.question,
-        category: '复盘',
-        jobId: r.job_id,
-        weak: r.rating <= 2,
-      });
-      toast('已加入题库', 'ok');
+      const result = await api.reviewToBank(r.id);
+      toast(result.created ? '新题已入库（含回答与改进点）' : '题库里已有这道题，已补全回答与改进点', 'ok');
     } catch (e) {
       toast(e instanceof ApiError ? e.message : '加入失败', 'err');
     }
@@ -419,7 +414,7 @@ export function Reviews() {
                   编辑
                 </Button>
                 <Button size="sm" variant="quiet" onClick={() => void toBank(r)}>
-                  加入题库
+                  新题入库
                 </Button>
                 <button className="danger-link" onClick={() => setConfirmDel(r)}>
                   删除

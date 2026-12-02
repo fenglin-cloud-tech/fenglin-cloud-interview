@@ -14,7 +14,16 @@ import { HttpError } from '../util.js';
  */
 export const demoRouter = Router();
 
-type Kind = 'profile' | 'job' | 'resume' | 'analysis' | 'interview' | 'review' | 'bank' | 'application';
+type Kind =
+  | 'profile'
+  | 'job'
+  | 'resume'
+  | 'analysis'
+  | 'interview'
+  | 'review'
+  | 'bank'
+  | 'application'
+  | 'company';
 
 const KIND_LABEL: Record<Kind, string> = {
   profile: '档案',
@@ -25,6 +34,7 @@ const KIND_LABEL: Record<Kind, string> = {
   review: '复盘',
   bank: '题库',
   application: '投递',
+  company: '公司体验',
 };
 
 function idsOf(kind: Kind): number[] {
@@ -51,6 +61,7 @@ export function clearDemo(): number {
   const reviews = idsOf('review');
   const banks = idsOf('bank');
   const applications = idsOf('application');
+  const companies = idsOf('company');
 
   if (applications.length) {
     db.prepare(
@@ -72,6 +83,7 @@ export function clearDemo(): number {
     );
   }
   delByIds('bank_item', 'id', banks);
+  delByIds('company_experience', 'id', companies);
   delByIds('jd_analysis', 'id', analyses);
   delByIds('resume', 'id', resumes);
   delByIds('job', 'id', jobs);
@@ -104,7 +116,8 @@ export function clearDemo(): number {
     interviews.length +
     reviews.length +
     banks.length +
-    applications.length
+    applications.length +
+    companies.length
   );
 }
 
@@ -581,6 +594,22 @@ demoRouter.post('/demo/load', (_req, res) => {
         ).run(row.lastInsertRowid, l.kind, l.id, stamp);
       });
     });
+
+    // 公司体验示例：低分 + 长等待，触发模拟面试页的同类岗位提醒。
+    const experienceRow = db
+      .prepare(
+        `INSERT INTO company_experience
+         (company, job_id, interview_id, score, rounds, wait_minutes, punctual, gave_feedback, note, created_at)
+         VALUES (?, ?, ?, 2, 3, 40, 0, 0, ?, ?)`,
+      )
+      .run(
+        '示例-云海网络',
+        jobId,
+        interviewIds[0] || null,
+        '示例-二面等了 40 分钟，面试官临时改期，面完一周没有反馈。',
+        iso(6),
+      );
+    mark('company', experienceRow.lastInsertRowid, stamp);
 
     BANK.forEach((b) => {
       const row = db

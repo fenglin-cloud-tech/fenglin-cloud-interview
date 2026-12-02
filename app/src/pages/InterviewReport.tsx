@@ -161,6 +161,14 @@ export function InterviewReport() {
           <Button size="sm" onClick={() => openPrintView(`/print/interview/${ivId}`)}>
             打印 / 存为 PDF
           </Button>
+          <Link
+            className="link-btn"
+            to={`/company-notes?interviewId=${ivId}${session.job ? `&jobId=${session.job.id}` : ''}${
+              session.job?.company ? `&company=${encodeURIComponent(session.job.company)}` : ''
+            }`}
+          >
+            记录公司体验
+          </Link>
         </div>
       </div>
 

@@ -1,6 +1,6 @@
 import type { ChatMsg, VisionPart } from './llm.js';
 import { FOLLOWUP_FOCUS_LABEL, roundByKey } from './interview-plan.js';
-import type { PresetKey } from './interview-plan.js';
+import type { DifficultyKey, PresetKey } from './interview-plan.js';
 
 const BASE = `你是「丰麟云面」的求职教练，服务对象是中国高校正在找实习/校招的学生。
 要求：中文回答；具体、可执行；不空泛说教；不编造学生没有提供的事实；引用学生原文时要准确。`;
@@ -16,6 +16,11 @@ const JSON_ONLY_EN = `Output only one JSON object. No explanations, preamble, Ma
 
 /** MOD-09：按面试预设调整出题、反馈与报告的语气和侧重点。 */
 function presetRule(preset: PresetKey | undefined, en = false): string {
+  if (preset === 'technical') {
+    return en
+      ? 'Interview style: technical interview. Anchor every question in a named project or skill from the resume; keep drilling into how it was built, why that trade-off, where the data came from, and what the candidate personally did. Do not ask generic motivation questions.'
+      : '面试风格：技术面。每个问题都锚定简历里点名的项目或技能，连续追问「具体怎么做、为什么这样选、数据从哪来、你个人负责哪一部分」，不要问泛泛的动机题。';
+  }
   if (preset === 'hr') {
     return en
       ? 'Interview style: HR interview. Focus on motivation, stability, communication and teamwork; follow up on behavioral details rather than deep technical implementation.'
@@ -23,8 +28,8 @@ function presetRule(preset: PresetKey | undefined, en = false): string {
   }
   if (preset === 'stress') {
     return en
-      ? 'Interview style: stress interview. Ask directly and move fast; challenge vague claims immediately. Be strict and blunt in feedback, but never personal or abusive.'
-      : '面试风格：压力面。提问更直接、节奏更快，对模糊表述立即追问；反馈要严格、直指问题，但不得人身攻击或贬低。';
+      ? 'Interview style: stress interview. Ask directly and move fast; interrupt long-winded answers, challenge vague claims immediately, and press with "what else?" when the answer is thin. Be strict and blunt in feedback, but never personal or abusive.'
+      : '面试风格：压力面。提问更直接、节奏更快，遇到绕圈或含糊就打断并质疑，答案单薄时继续追问「还有呢」；反馈要严格、直指问题，但不得人身攻击或贬低。';
   }
   if (preset === 'behavioral') {
     return en
@@ -34,6 +39,23 @@ function presetRule(preset: PresetKey | undefined, en = false): string {
   return en
     ? 'Interview style: standard campus interview.'
     : '面试风格：标准校招面试，覆盖专业能力与行为面试。';
+}
+
+/** 难度只调整节奏与追问密度，不改变角色考察重点。 */
+function difficultyRule(difficulty: DifficultyKey | undefined, en = false): string {
+  if (difficulty === 'gentle') {
+    return en
+      ? 'Difficulty: gentle. Give the candidate room to finish; follow up only on the weakest point, and keep the tone encouraging.'
+      : '难度：温和。让候选人把话说完，只在最薄弱处追问一层，语气以鼓励为主。';
+  }
+  if (difficulty === 'high') {
+    return en
+      ? 'Difficulty: high pressure. Move fast, interrupt long setup, challenge unsupported claims, and add one extra "what else?" layer.'
+      : '难度：高压。节奏加快，打断过长铺垫，对没有证据的结论当场质疑，并额外追问一层「还有呢」。';
+  }
+  return en
+    ? 'Difficulty: standard campus interview intensity.'
+    : '难度：标准校招强度，答得含糊时才追问。';
 }
 
 export function suggestionsPrompt(resumeText: string, jobTitle: string): ChatMsg[] {
@@ -337,11 +359,19 @@ export function questionPrompt(params: {
   experiences?: string;
   language?: InterviewLanguage;
   preset?: PresetKey;
+  difficulty?: DifficultyKey;
 }): ChatMsg[] {
   if (params.language === 'en') {
     const round = roundByKey(params.roundKey, 'en');
     const roundRule: Record<string, string> = {
-      intro: 'Ask the candidate to introduce themselves for the target role. Require specifics, not a generic self-introduction.',
+      intro:
+        params.preset === 'technical'
+          ? 'Skip the generic self-introduction. Ask the candidate to walk through the single most relevant project in one minute, naming their personal contribution and one trade-off.'
+          : params.preset === 'hr'
+            ? 'Ask for a brief self-introduction focused on motivation, stability and why this role or city.'
+            : params.preset === 'stress'
+              ? 'Open with a short, blunt request: give the 45-second version and lead with the point. Keep it slightly challenging, no warm-up.'
+              : 'Ask the candidate to introduce themselves for the target role. Require specifics, not a generic self-introduction.',
       professional:
         'Ask about a concrete project, technical skill or domain ability from the resume. Name the project or skill and ask how, why, and what the result was.',
       behavioral:
@@ -363,6 +393,7 @@ ${params.resumeText.slice(0, 4000)}
 ${params.experiences ? `\nSTAR experience notes provided by the candidate (use them to make the question concrete, do not copy them as the question):\n${params.experiences.slice(0, 1600)}\n` : ''}
 Round requirement: ${roundRule[round.key]}
 ${presetRule(params.preset, true)}
+${difficultyRule(params.difficulty, true)}
 Questions already asked (do not repeat):
 ${params.asked.length ? params.asked.map((q, i) => `${i + 1}. ${q}`).join('\n') : '(none)'}
 ${params.seedQuestion ? `\nRewrite the following question from the candidate's own bank into a natural question for this round, keeping the assessment point:\n"${params.seedQuestion}"\n` : ''}
@@ -374,7 +405,14 @@ Output JSON: { "question": "question text", "focus": "what this assesses, within
   }
   const round = roundByKey(params.roundKey);
   const roundRule: Record<string, string> = {
-    intro: '让候选人做自我介绍，要求结合目标岗位，不要泛泛而谈。',
+    intro:
+      params.preset === 'technical'
+        ? '跳过泛泛的自我介绍：让候选人用 1 分钟讲清简历里最相关的一个项目，点名他个人负责的部分和其中一个技术取舍。'
+        : params.preset === 'hr'
+          ? '让候选人做简短自我介绍，但重点落在求职动机、稳定性，以及为什么选这个岗位/城市。'
+          : params.preset === 'stress'
+            ? '开场就压缩时间：让候选人用 45 秒说重点、先给结论；问题要短、直接、带一点压迫感，不要客套寒暄。'
+            : '让候选人做自我介绍，要求结合目标岗位，不要泛泛而谈。',
     professional: '针对简历中的项目经历、技术/专业能力提问，必须点名具体项目或技能，问「怎么做、为什么这么做、效果如何」。',
     behavioral: '行为面试题，考察协作、抗压、主动性、失败复盘等，要求候选人用真实经历回答。',
     reverse: '现在轮到候选人向你提问：请以面试官身份邀请候选人提问，并提示什么样的反问是有价值的（不要替候选人编问题）。',
@@ -393,6 +431,7 @@ ${params.resumeText.slice(0, 4000)}
 ${params.experiences ? `\n候选人自己整理的 STAR 经历素材（可据此把问题问得更具体，不要照抄成题目）：\n${params.experiences.slice(0, 1600)}\n` : ''}
 本轮要求：${roundRule[round.key]}
 ${presetRule(params.preset)}
+${difficultyRule(params.difficulty)}
 已经问过的问题（不要重复）：
 ${params.asked.length ? params.asked.map((q, i) => `${i + 1}. ${q}`).join('\n') : '（无）'}
 ${params.seedQuestion ? `\n请把下面这道来自候选人个人题库的题改写成本轮的自然提问，保留考察点：\n"${params.seedQuestion}"\n` : ''}
@@ -489,6 +528,7 @@ export function feedbackPrompt(params: {
   depth: number;
   language?: InterviewLanguage;
   preset?: PresetKey;
+  difficulty?: DifficultyKey;
 }): ChatMsg[] {
   if (params.roundKey === 'reverse') return reverseFeedbackPrompt(params);
   if (params.language === 'en') {
@@ -503,6 +543,7 @@ export function feedbackPrompt(params: {
         content: `Target role: ${params.jobTitle || 'Not specified'}
 Round: ${round.name}
 ${presetRule(params.preset, true)}
+${difficultyRule(params.difficulty, true)}
 ${params.depth > 0 ? `This is follow-up level ${params.depth}.` : ''}
 
 Interview question: ${params.question}
@@ -604,6 +645,7 @@ export function reportPrompt(params: {
   turns: { round: string; question: string; answer: string; score: number | null; depth: number }[];
   language?: InterviewLanguage;
   preset?: PresetKey;
+  difficulty?: DifficultyKey;
 }): ChatMsg[] {
   if (params.language === 'en') {
     const lines = params.turns
@@ -618,6 +660,7 @@ export function reportPrompt(params: {
         role: 'user',
         content: `Target role: ${params.jobTitle || 'Not specified'}
 ${presetRule(params.preset, true)}
+${difficultyRule(params.difficulty, true)}
 
 Full interview transcript:
 ${lines}
@@ -643,6 +686,7 @@ Output exactly this JSON (the 0 is a placeholder; recompute from the actual tran
       role: 'user',
       content: `目标岗位：${params.jobTitle || '未指定'}
 ${presetRule(params.preset)}
+${difficultyRule(params.difficulty)}
 
 整场问答记录：
 ${lines}

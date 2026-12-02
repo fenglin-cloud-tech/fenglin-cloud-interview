@@ -241,6 +241,40 @@ CREATE TABLE IF NOT EXISTS setting (
   value TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS material_item (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT NOT NULL,
+  category   TEXT NOT NULL DEFAULT '其他',
+  available  INTEGER NOT NULL DEFAULT 0,
+  expires_on TEXT,
+  note       TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS company_experience (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  company       TEXT NOT NULL,
+  job_id        INTEGER,
+  interview_id  INTEGER,
+  score         INTEGER NOT NULL DEFAULT 3,
+  rounds        INTEGER NOT NULL DEFAULT 1,
+  wait_minutes  INTEGER NOT NULL DEFAULT 0,
+  punctual      INTEGER NOT NULL DEFAULT 1,
+  gave_feedback INTEGER NOT NULL DEFAULT 0,
+  note          TEXT NOT NULL DEFAULT '',
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rhythm_checkin (
+  week         TEXT PRIMARY KEY,
+  status       TEXT NOT NULL DEFAULT '',
+  prep_minutes INTEGER NOT NULL DEFAULT 0,
+  note         TEXT NOT NULL DEFAULT '',
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_task_due ON review_task(due_at);
 CREATE INDEX IF NOT EXISTS idx_turn_interview ON interview_turn(interview_id, seq);
 CREATE INDEX IF NOT EXISTS idx_turn_answered ON interview_turn(interview_id, seq) WHERE answer IS NOT NULL;
@@ -258,6 +292,8 @@ CREATE INDEX IF NOT EXISTS idx_ai_job_expires ON ai_job(expires_at);
 CREATE INDEX IF NOT EXISTS idx_job_skill_job ON job_skill(job_id, weight DESC);
 CREATE INDEX IF NOT EXISTS idx_experience_job ON experience_card(job_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_training_date ON training_task(plan_date, status);
+CREATE INDEX IF NOT EXISTS idx_material_category ON material_item(category, available);
+CREATE INDEX IF NOT EXISTS idx_company_exp_company ON company_experience(company, created_at DESC);
 `;
 
 type SqlValue = number | string | Uint8Array | null;
@@ -318,6 +354,11 @@ ensureColumn('interview_turn', 'duration_sec', 'duration_sec INTEGER');
 ensureColumn('interview_turn', 'tags_json', 'tags_json TEXT');
 ensureColumn('interview_turn', 'skipped', 'skipped INTEGER NOT NULL DEFAULT 0');
 ensureColumn('bank_item', 'card_json', 'card_json TEXT');
+
+/* ── 兼容旧库：复盘新题入库需要保留回答、改进点与来源公司 ───── */
+ensureColumn('bank_item', 'answer_note', "answer_note TEXT NOT NULL DEFAULT ''");
+ensureColumn('bank_item', 'improvement_note', "improvement_note TEXT NOT NULL DEFAULT ''");
+ensureColumn('bank_item', 'company', "company TEXT NOT NULL DEFAULT ''");
 
 /* ── 兼容旧库：补齐 P4 批次 B 新增列（schema v3） ───────────── */
 /* 历史投递不回填简历版本，保持 NULL；渠道留空由前端显示「未填」。 */

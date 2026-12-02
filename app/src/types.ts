@@ -422,12 +422,14 @@ export interface Session {
     overall_score: number | null;
     language?: 'zh' | 'en';
     preset?: string;
+    difficulty?: 'gentle' | 'standard' | 'high';
     report: ReportResult | null;
     seed: string[] | {
       source: 'resume' | 'mixed' | 'common' | 'bank';
       direction?: string | null;
       language?: 'zh' | 'en';
-      preset?: 'standard' | 'hr' | 'stress' | 'behavioral';
+      preset?: 'technical' | 'standard' | 'hr' | 'stress' | 'behavioral';
+      difficulty?: 'gentle' | 'standard' | 'high';
     };
   };
   resume: { id: number; title: string } | null;
@@ -768,6 +770,93 @@ export interface HealthData {
     bankTotal: number;
     bankWeak: number;
   };
+}
+
+export interface RhythmWeek {
+  week: string;
+  from: string;
+  to: string;
+  applications: number;
+  replies: number;
+  interviews: number;
+  reviews: number;
+  prepMinutes: number;
+  status: string;
+  note: string;
+}
+
+export interface RhythmData {
+  generatedAt: string;
+  weeks: RhythmWeek[];
+  currentWeek: string;
+  checkin: { week: string; status: string; prepMinutes: number; note: string } | null;
+  statusOptions: string[];
+  zeroReplyWeeks: number;
+  activeNoReply: number;
+  alert: string;
+  advice: string;
+  totals: { applications: number; interviews: number; reviews: number; prepMinutes: number };
+}
+
+export interface CompanyExperience {
+  id: number;
+  company: string;
+  job_id: number | null;
+  interview_id: number | null;
+  score: number;
+  rounds: number;
+  wait_minutes: number;
+  punctual: number;
+  gave_feedback: number;
+  note: string;
+  created_at: string;
+  job_title?: string | null;
+}
+
+export interface CompanyReminder {
+  matched: boolean;
+  items: CompanyExperience[];
+  message: string;
+  avgScore?: number;
+  pitfalls?: string[];
+}
+
+export interface MaterialItem {
+  id: number;
+  name: string;
+  category: string;
+  available: number;
+  expires_on: string | null;
+  note: string;
+  status: 'ready' | 'missing' | 'expiring';
+  daysLeft: number | null;
+  reason: string;
+}
+
+export interface MaterialSummary {
+  total: number;
+  ready: number;
+  missing: number;
+  expiring: number;
+}
+
+export interface MaterialCheck {
+  ready: boolean;
+  missing: MaterialItem[];
+  expiring: MaterialItem[];
+  summary: MaterialSummary;
+  advice: string;
+}
+
+export interface RoundBrief {
+  job: { id: number; title: string; company: string } | null;
+  round: { no: number; name: string; interviewer: string; focus: string; tips: string[] };
+  basedOn: { interviewId: number; score: number | null; endedAt: string | null; preset: string } | null;
+  weaknesses: string[];
+  reviewPoints: string[];
+  summary: string;
+  lastQuestions: string[];
+  jdMissing: string[];
 }
 
 export interface DemoStatus {
