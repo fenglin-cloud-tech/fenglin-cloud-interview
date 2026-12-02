@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useApp } from '../state';
+import { downloadFrom } from '../lib/download';
 import { Button, Callout, Card, Field, PageHeader, PageSkeleton, Stat } from '../components/ui';
 
 export function ProfilePage() {
@@ -46,6 +47,7 @@ export function ProfilePage() {
         eyebrow="模块 4 · 账号与数据"
         title="本地档案"
         desc="丰麟云面不要求注册。这里只有一份「本机档案」，用于给模板预填姓名与学校；所有数据都在你自己的数据库文件里。"
+        actions={<Button onClick={() => downloadFrom('/api/dossier/archive.html')}>导出完整求职档案</Button>}
       />
 
       {loading && !profile ? (

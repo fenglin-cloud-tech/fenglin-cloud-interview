@@ -3057,6 +3057,365 @@ select.input {
   color: var(--ink-2);
 }
 
+/* 两版简历：并排对比与关键词变化 */
+.diff-split {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  max-height: 520px;
+  overflow: auto;
+}
+
+.diff-split-head,
+.diff-split-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.diff-split-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel-2, var(--panel));
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.diff-split-head span {
+  padding: 9px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-split-head span + span,
+.diff-split-cell + .diff-split-cell {
+  border-left: 1px solid var(--line);
+}
+
+.diff-split-cell {
+  display: flex;
+  gap: 6px;
+  padding: 0 10px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.7;
+  min-height: 1.7em;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.diff-split-cell.diff-empty {
+  background: rgba(127, 127, 127, 0.035);
+}
+
+.diff-sign {
+  flex: 0 0 auto;
+  opacity: 0.7;
+  user-select: none;
+}
+
+.diff-text {
+  min-width: 0;
+}
+
+.kw-diff-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+}
+
+.kw-diff-label {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.kw-diff-label.ok {
+  color: var(--ok);
+}
+
+.kw-diff-label.danger {
+  color: var(--danger);
+}
+
+/* 面试评分卡：四维平均、趋势折线与场次明细 */
+.scorecard-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.scorecard-tile {
+  border: 1px solid var(--line);
+  padding: 12px;
+  background: var(--panel);
+}
+
+.scorecard-tile-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.scorecard-tile-head strong {
+  font-family: var(--mono);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.scorecard-bar {
+  height: 6px;
+  margin: 9px 0 8px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.scorecard-bar i {
+  display: block;
+  height: 100%;
+}
+
+.scorecard-chart {
+  width: 100%;
+}
+
+.scorecard-chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.scorecard-grid-line {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.scorecard-axis {
+  fill: var(--ink-3, var(--ink-2));
+  font-size: 10px;
+  font-family: var(--mono);
+}
+
+.scorecard-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.scorecard-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.scorecard-legend i,
+.scorecard-row-dims i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.scorecard-list {
+  border: 1px solid var(--line);
+}
+
+.scorecard-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.scorecard-row:last-child {
+  border-bottom: 0;
+}
+
+.scorecard-row:hover {
+  background: var(--panel-2, rgba(127, 127, 127, 0.05));
+}
+
+.scorecard-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.scorecard-row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.scorecard-row-dims {
+  display: flex;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.scorecard-row-dims span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.scorecard-row-total {
+  flex: 0 0 54px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+@media (max-width: 860px) {
+  .scorecard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .scorecard-row-dims {
+    display: none;
+  }
+}
+
+/* 批量导入 JD：结果按分数排序 */
+.batch-result {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.batch-result-list {
+  border: 1px solid var(--line);
+  max-height: 320px;
+  overflow: auto;
+}
+
+.batch-result-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.batch-result-row:last-child {
+  border-bottom: 0;
+}
+
+.batch-score {
+  flex: 0 0 42px;
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: right;
+}
+
+.batch-main {
+  min-width: 0;
+}
+
+.batch-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+/* 按 JD 改写：可选中的替换条目 */
+.rewrite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rewrite-item {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.rewrite-item:hover {
+  border-color: var(--line-strong, var(--line));
+}
+
+.rewrite-item.on {
+  border-color: rgba(var(--ok-rgb), 0.45);
+  background: rgba(var(--ok-rgb), 0.04);
+}
+
+.rewrite-item.missing {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.rewrite-check {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  accent-color: var(--ok);
+}
+
+.rewrite-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.rewrite-new {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--ok);
+  background: rgba(var(--ok-rgb), 0.06);
+  font-size: 13.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 720px) {
+  .kw-diff-block {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .diff-split-head,
+  .diff-split-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .diff-split-head span:last-child {
+    display: none;
+  }
+
+  .diff-split-cell + .diff-split-cell {
+    border-left: 0;
+    border-top: 1px dashed var(--line);
+  }
+}
+
 .export-preview {
   max-height: 520px;
 }

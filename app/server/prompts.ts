@@ -155,6 +155,100 @@ ${resumeText}
   ];
 }
 
+/**
+ * 按 JD 改写：针对匹配缺口给出可直接替换的表述。
+ * 硬性约束：original 必须逐字来自简历，replacement 只能重排原文事实，不能新增经历或数字。
+ */
+export function jdRewritePrompt(params: {
+  resumeText: string;
+  jd: string;
+  jobTitle: string;
+  missingKeywords: string[];
+  language?: InterviewLanguage;
+}): ChatMsg[] {
+  const missing = params.missingKeywords.filter(Boolean).slice(0, 12);
+  if (params.language === 'en') {
+    return [
+      {
+        role: 'system',
+        content: `${BASE_EN}\nYou rewrite resume wording to match a job description by reorganising facts the candidate already wrote. ${JSON_ONLY_EN}`,
+      },
+      {
+        role: 'user',
+        content: `Target role: ${params.jobTitle || 'Not specified'}
+
+[Job description]
+"""
+${params.jd.slice(0, 5000)}
+"""
+
+[Resume]
+"""
+${params.resumeText.slice(0, 8000)}
+"""
+
+Known gaps from the latest match analysis (may be empty):
+${missing.length ? missing.map((k) => `- ${k}`).join('\n') : '(none provided)'}
+
+Give 3-5 concrete replacement suggestions for the biggest gaps.
+Hard rules:
+- "original" MUST be copied verbatim from the resume, 8-160 characters, and must appear exactly once in the resume. Never span sections.
+- "replacement" must keep every fact in "original": same employer, project, role, numbers and outcomes. You may reorder, tighten, change verbs, or lead with the JD-relevant aspect.
+- NEVER invent companies, projects, technologies, metrics or responsibilities. Do not add a technology, ownership verb (led/designed/built/architected) or number that is absent from both "original" and the resume. If a metric is missing, write "to be added: xx" rather than making one up.
+- "gap" names the JD requirement or missing keyword this suggestion addresses.
+- "reason" explains in one sentence why the rewrite fits the JD better.
+- Prefer the projects/experience most relevant to the JD; skip generic self-evaluation if there is better material.
+- Do not repeat the same "original" twice.
+
+Output exactly one JSON object:
+{ "suggestions": [ { "gap": "...", "original": "...", "replacement": "...", "reason": "...", "keywords": ["..."] } ] }
+
+JSON: never use unescaped double quotes inside string values; use single quotes if you must quote.`,
+      },
+    ];
+  }
+  return [
+    {
+      role: 'system',
+      content: `${BASE}\n你负责按 JD 改写简历：只重排、压缩、换一种说法表达简历里已有的事实。${JSON_ONLY}`,
+    },
+    {
+      role: 'user',
+      content: `目标岗位：${params.jobTitle || '未指定'}
+
+【招聘 JD】
+"""
+${params.jd.slice(0, 5000)}
+"""
+
+【学生简历】
+"""
+${params.resumeText.slice(0, 8000)}
+"""
+
+最近一次匹配分析给出的缺口（可能为空）：
+${missing.length ? missing.map((k) => `- ${k}`).join('\n') : '（未提供）'}
+
+请针对最影响匹配度的缺口，给出 3-5 条「可直接替换」的具体表述。
+硬性约束：
+- original 必须从简历原文中逐字复制，长度 8-160 字，且在简历中只出现一次；不要跨板块拼接。
+- replacement 必须保留 original 里的全部事实：同一段经历、公司、项目、角色、数字、结果都不能改。允许调整语序、压缩冗余、换更准确的动词、把与 JD 最相关的信息前置。
+- 严禁编造简历里没有的公司、项目、技术、数字、职责。例如 JD 要求「微服务」但简历只写了「Spring Boot 接口开发」，不能改写成「参与微服务架构设计」；JD 要求 Docker 部署但简历只写「了解 Docker」，不能改写成「掌握容器化部署」。replacement 里不得出现 original 和简历中都没有的技术名词、职责动词（负责/主导/设计/搭建/架构）或数字。
+- 缺失关键词只用来确定改写方向，绝不能为了覆盖缺口把缺失词硬塞进 replacement。简历没有的事实，宁可不覆盖，也不要声称拥有。
+- 原文缺少数据时写「待补充：xx」，绝不能自己填一个数字。
+- gap 写这条改写对应的是哪个 JD 要求或缺失关键词。
+- reason 用一句话说明为什么改写后更贴合 JD。
+- 优先改与 JD 最相关的项目/实习经历，不要只改自我评价。
+- 不要重复同一条 original。
+
+只输出一个 JSON 对象：
+{ "suggestions": [ { "gap": "...", "original": "...", "replacement": "...", "reason": "...", "keywords": ["..."] } ] }
+
+JSON 格式要求：字符串内部不要出现英文双引号；需要引用原文时用「」，否则会导致解析失败。`,
+    },
+  ];
+}
+
 export function skillsPrompt(jobTitle: string, jd: string): ChatMsg[] {
   return [
     { role: 'system', content: `${BASE}\n你负责从招聘 JD 中提取可比较的技能标签。${JSON_ONLY}` },

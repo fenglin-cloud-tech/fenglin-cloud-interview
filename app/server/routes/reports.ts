@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { db, parseJson } from '../db.js';
 import { HttpError } from '../util.js';
+import { computeScorecards } from '../scorecard.js';
+import { buildDossierHtml } from '../dossier-archive.js';
 
 /**
  * MOD-10：周报洞察。
@@ -9,6 +11,23 @@ import { HttpError } from '../util.js';
  * bank_item / training_task），不新增表、不做定时任务；由前端按范围请求。
  */
 export const reportsRouter = Router();
+
+/** 求职档案一键导出：单文件离线 HTML，含简历版本、投递台账、复盘摘要与题库。 */
+reportsRouter.get('/dossier/archive.html', (_req, res) => {
+  const html = buildDossierHtml();
+  const stamp = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="job-dossier_${stamp}.html"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(html);
+});
+
+/** 面试评分卡：四维聚合 + 跨场次序列，全部来自既有面试反馈，不新增表。 */
+reportsRouter.get('/stats/scorecards', (req, res) => {
+  const jobId = Number(req.query.jobId) || undefined;
+  const interviewId = Number(req.query.interviewId) || undefined;
+  res.json(computeScorecards({ jobId, interviewId }));
+});
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 

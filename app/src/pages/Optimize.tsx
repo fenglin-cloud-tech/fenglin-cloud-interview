@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useApp } from '../state';
-import type { JdAnalysisRecord, JdMatchResult, LlmMeta, SuggestionResult } from '../types';
+import type { JdAnalysisRecord, JdMatchResult, LlmMeta, RewriteResult, SuggestionResult } from '../types';
 import { diffLines } from '../lib/diff';
 import { downloadFrom, downloadText, openPrintView, slugDate } from '../lib/download';
 import { formatDateTime } from '../lib/format';
@@ -92,6 +92,14 @@ export function Optimize() {
   const [history, setHistory] = useState<JdAnalysisRecord[]>([]);
   const [historyCursor, setHistoryCursor] = useState<number | null>(null);
 
+  const [rwLoading, setRwLoading] = useState(false);
+  const [rwStart, setRwStart] = useState(0);
+  const [rwError, setRwError] = useState<string | null>(null);
+  const [rw, setRw] = useState<RewriteResult | null>(null);
+  const [rwMeta, setRwMeta] = useState<LlmMeta | null>(null);
+  const [rwPicked, setRwPicked] = useState<Set<number>>(new Set());
+  const [rwApplying, setRwApplying] = useState(false);
+
   const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; content: string }[]>([]);
   const [changes, setChanges] = useState<string[]>([]);
   const [draft, setDraft] = useState(activeResume?.content ?? '');
@@ -108,6 +116,7 @@ export function Optimize() {
 
   const userTouched = useRef(false);
   const sugRunRef = useRef(0);
+  const rwRunRef = useRef(0);
   const undoStack = useRef<string[]>([]);
 
   // 上下文异步加载：等简历/岗位到齐后再补默认值；用户手动切换后不再自动覆盖
@@ -140,7 +149,12 @@ export function Optimize() {
     }
     userTouched.current = true;
     sugRunRef.current += 1; // 取消正在轮询的旧简历建议，避免结果串到新简历
+    rwRunRef.current += 1;
     setSugLoading(false);
+    setRwLoading(false);
+    setRw(null);
+    setRwError(null);
+    setRwPicked(new Set());
     sessionStorage.removeItem(SUGGESTION_STORAGE_KEY);
     setResumeId(id);
     const r = resumes.find((x) => x.id === id);
@@ -317,6 +331,127 @@ export function Optimize() {
       setMatchError(e instanceof ApiError ? e.message : '分析失败');
     } finally {
       setMatchLoading(false);
+    }
+  };
+
+  /** 轮询按 JD 改写任务；与建议任务同样的指数退避。 */
+  const pollRewrite = async (jobId: string, runId: number) => {
+    let delay = 1200;
+    let networkFailures = 0;
+    try {
+      for (let i = 0; i < 150; i += 1) {
+        await sleep(delay);
+        if (rwRunRef.current !== runId) return;
+        try {
+          const job = await api.rewriteByJdJob(jobId);
+          networkFailures = 0;
+          if (rwRunRef.current !== runId) return;
+          if (job.status === 'done' && job.result) {
+            setRw(job.result);
+            setRwMeta(job.meta ?? null);
+            setRwPicked(new Set(job.result.suggestions.map((_, idx) => idx)));
+            return;
+          }
+          if (job.status === 'error') {
+            setRwError(job.error?.message || '生成失败');
+            return;
+          }
+        } catch (e) {
+          const transient = e instanceof ApiError && (e.code === 'TIMEOUT' || e.code === 'NETWORK');
+          if (!transient || networkFailures >= 2) throw e;
+          networkFailures += 1;
+        }
+        delay = Math.min(Math.round(delay * 1.3), 5000);
+      }
+      setRwError('生成超时，请稍后重试');
+    } catch (e) {
+      if (rwRunRef.current === runId) setRwError(e instanceof ApiError ? e.message : '生成失败');
+    } finally {
+      if (rwRunRef.current === runId) setRwLoading(false);
+    }
+  };
+
+  const runRewrite = async () => {
+    if (!resumeId) return toast('请先在 02 原稿选择一份简历', 'err');
+    if (resumeText.trim().length < 20) return toast('简历内容太短，至少 20 字', 'err');
+    if (jd.trim().length < 30) return toast('JD 太短，请粘贴完整的岗位描述', 'err');
+    const runId = rwRunRef.current + 1;
+    rwRunRef.current = runId;
+    setRwLoading(true);
+    setRwStart(Date.now());
+    setRwError(null);
+    setRw(null);
+    setRwMeta(null);
+    setRwPicked(new Set());
+    try {
+      const { jobId } = await api.rewriteByJd({
+        resumeText,
+        jd,
+        jobTitle,
+        missingKeywords: match?.missingKeywords,
+        language: jdLang,
+      });
+      await pollRewrite(jobId, runId);
+    } catch (e) {
+      if (rwRunRef.current === runId) setRwError(e instanceof ApiError ? e.message : '生成失败');
+    } finally {
+      if (rwRunRef.current === runId) setRwLoading(false);
+    }
+  };
+
+  const cancelRewrite = () => {
+    rwRunRef.current += 1;
+    setRwLoading(false);
+    toast('已取消本次改写任务，后台结果不会再写入页面', 'ok');
+  };
+
+  const toggleRewrite = (index: number) => {
+    setRwPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  };
+
+  const applyRewrites = async () => {
+    if (!rw || !resumeId) return;
+    const base = resumes.find((r) => r.id === resumeId);
+    const saved = base?.content ?? resumeText;
+    const changes = [...rwPicked]
+      .map((i) => rw.suggestions[i])
+      .filter((s) => saved.includes(s.original));
+    if (!changes.length) {
+      return toast('选中的改写都找不到对应原文，可能简历已被修改，请重新生成', 'err');
+    }
+    if (
+      !window.confirm(
+        `将把选中的 ${changes.length} 条改写写回《${base?.title || '当前简历'}》，并自动保留一份「改写前快照」。是否继续？`,
+      )
+    ) {
+      return;
+    }
+    setRwApplying(true);
+    try {
+      const { resume, applied } = await api.applyResumeRewrite(
+        resumeId,
+        changes.map((c) => ({ original: c.original, replacement: c.replacement })),
+      );
+      await refreshResumes();
+      setResumeText(resume.content);
+      setDraft(resume.content);
+      setBaseline(resume.content);
+      setRw(null);
+      setRwPicked(new Set());
+      setSug(null);
+      setSugMeta(null);
+      setMatch(null);
+      setTab('iterate');
+      toast(`已写回 ${applied} 条改写，并保留改写前快照`, 'ok');
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : '写回失败', 'err');
+    } finally {
+      setRwApplying(false);
     }
   };
 
@@ -561,6 +696,7 @@ export function Optimize() {
         tabs={[
           { key: 'advice', label: '逐条批注' },
           { key: 'match', label: 'JD 匹配' },
+          { key: 'rewrite', label: '按 JD 改写' },
           { key: 'iterate', label: '对话迭代' },
           { key: 'export', label: '导出' },
         ]}
@@ -774,6 +910,134 @@ export function Optimize() {
                   </Button>
                 </div>
               )}
+            </Card>
+          )}
+        </div>
+      )}
+
+      {tab === 'rewrite' && (
+        <div className="stack">
+          <Card
+            title="按 JD 改写"
+            subtitle="针对匹配缺口给出 3-5 条可替换表述：只重排你简历里已有的事实，不新增公司、项目或数字。"
+            extra={
+              <div className="row gap-8 wrap">
+                <Button variant="ink" onClick={() => void runRewrite()} loading={rwLoading} disabled={!resumeId}>
+                  生成改写方案
+                </Button>
+                {rwLoading && (
+                  <Button size="sm" variant="quiet" onClick={cancelRewrite}>
+                    取消
+                  </Button>
+                )}
+              </div>
+            }
+          >
+            <div className="row between wrap gap-8">
+              <p className="muted small">
+                当前简历：{current ? `#${current.id} ${current.title}` : '未选择'} · 目标岗位：{jobTitle || '未填写'}
+                {match ? ` · 已识别 ${match.missingKeywords.length} 个缺口` : ' · 建议先做一次 JD 匹配，缺口会更准'}
+              </p>
+              {rwMeta?.source && <SourceBadge source={rwMeta.source} note={rwMeta.note} />}
+            </div>
+            {!resumeId && <Callout tone="warn">先在 02 原稿选择一份简历，才能把改写写回。</Callout>}
+            {current && resumeText !== current.content && (
+              <Callout tone="warn">
+                02 原稿里的文字和已保存简历不一致；写回时以已保存简历为准，原文找不到的条目会被跳过。
+              </Callout>
+            )}
+            {jd.trim().length < 30 && <Callout tone="info">01 JD 栏还没有完整 JD，先粘贴岗位描述再生成。</Callout>}
+          </Card>
+
+          {rwLoading && (
+            <BusyProgress
+              label="正在对照 JD 找可替换的表述"
+              start={rwStart}
+              note="通常 15-40 秒；只重排简历已有事实，不会编造经历"
+            />
+          )}
+          {rwError && <ErrorState message={rwError} onRetry={() => void runRewrite()} />}
+
+          {rw && (
+            <Card
+              title={`改写方案（${rw.suggestions.length} 条）`}
+              subtitle="勾选你认可的条目；写回前会自动保留一份「改写前快照」，可随时对比或回退。"
+              extra={
+                <div className="row gap-8">
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    onClick={() =>
+                      setRwPicked(
+                        rwPicked.size === rw.suggestions.length
+                          ? new Set()
+                          : new Set(rw.suggestions.map((_, i) => i)),
+                      )
+                    }
+                  >
+                    {rwPicked.size === rw.suggestions.length ? '全不选' : '全选'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ink"
+                    loading={rwApplying}
+                    disabled={!resumeId || rwPicked.size === 0}
+                    onClick={() => void applyRewrites()}
+                  >
+                    写回简历（{rwPicked.size}）
+                  </Button>
+                </div>
+              }
+            >
+              <div className="rewrite-list">
+                {rw.suggestions.map((s, i) => {
+                  const checked = rwPicked.has(i);
+                  const locatable = (current?.content || resumeText).includes(s.original);
+                  return (
+                    <label key={i} className={`rewrite-item${checked ? ' on' : ''}${locatable ? '' : ' missing'}`}>
+                      <input
+                        type="checkbox"
+                        className="rewrite-check"
+                        checked={checked}
+                        disabled={!locatable}
+                        onChange={() => toggleRewrite(i)}
+                      />
+                      <div className="rewrite-body">
+                        <div className="row gap-8 wrap">
+                          {s.gap && <Chip tone="ink">{s.gap}</Chip>}
+                          {s.keywords.map((k) => (
+                            <Chip key={k} tone="blue">
+                              {k}
+                            </Chip>
+                          ))}
+                          {!locatable && <Chip tone="amber">原文已变化，暂不可用</Chip>}
+                        </div>
+                        <blockquote className="advice-original">{s.original}</blockquote>
+                        <p className="rewrite-new">{s.replacement}</p>
+                        {s.reason && (
+                          <p className="advice-reason">
+                            <span>为什么</span>
+                            {s.reason}
+                          </p>
+                        )}
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+              <Callout tone="info">
+                写回会在当前简历上替换所选原文，并把改写前的内容另存为「改写前快照」；不会改动其他简历版本。
+              </Callout>
+            </Card>
+          )}
+
+          {!rw && !rwLoading && !rwError && (
+            <Card>
+              <EmptyState
+                icon="✎"
+                title="还没有改写方案"
+                desc="点上方「生成改写方案」，系统会针对 JD 缺口给出可替换的句子；你勾选后才会写回简历。"
+              />
             </Card>
           )}
         </div>

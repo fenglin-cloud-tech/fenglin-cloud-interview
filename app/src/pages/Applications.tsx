@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../api';
 import { Button, Callout, Card, Chip, EmptyState, Field, Modal, PageHeader, PageSkeleton } from '../components/ui';
 import { useApp } from '../state';
-import { downloadText } from '../lib/download';
+import { downloadFrom, downloadText } from '../lib/download';
 import { buildLedgerCsv, ledgerFilename } from '../lib/applications-export';
 import type {
   ApplicationAnalytics,
@@ -461,7 +461,7 @@ export function Applications() {
 
       {loading ? (
         <PageSkeleton variant="board" label="正在读取投递记录" />
-      ) : apps.length === 0 ? (
+      ) : apps.length === 0 && view !== 'calendar' ? (
         <Card>
           <EmptyState
             title="还没有投递记录"
@@ -476,6 +476,14 @@ export function Applications() {
           subtitle="投递、跟进、岗位截止与阶段变化都在同一张日历上"
           extra={
             <div className="row gap-8">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => downloadFrom('/api/applications/calendar.ics')}
+                title="导出投递截止、笔试/面试节点与跟进提醒，可导入手机日历"
+              >
+                导出 .ics
+              </Button>
               <Button size="sm" variant="quiet" onClick={() => setMonth((m) => shiftMonth(m, -1))}>
                 ‹ 上月
               </Button>

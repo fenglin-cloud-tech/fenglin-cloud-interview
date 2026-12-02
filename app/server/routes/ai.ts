@@ -11,12 +11,14 @@ import {
   jdMatchSchema,
   polishSchema,
   resumeImageSchema,
+  rewriteSchema,
   suggestionSchema,
 } from '../schemas.js';
-import type { JdMatchResult, SuggestionResult } from '../schemas.js';
+import type { JdMatchResult, RewriteResult, SuggestionResult } from '../schemas.js';
 import {
   iteratePrompt,
   jdMatchPrompt,
+  jdRewritePrompt,
   detectJdLanguage,
   polishPrompt,
   resumeImagePrompt,
@@ -32,6 +34,59 @@ function requireText(value: unknown, field: string, min = 20, max = 20000): stri
   const text = str(value, max).trim();
   if (text.length < min) throw new HttpError(400, `${field}太短，至少需要 ${min} 个字，请补充后再试`);
   return text;
+}
+
+/** 常见「把做过的事说大」的词：简历原文没有就不允许出现在改写里。 */
+const REWRITE_RISKY_TERMS = [
+  '微服务', '容器化', '分布式', '高并发', '架构', '主导', '牵头', '搭建', '从0到1', '0到1', '设计',
+];
+
+const REWRITE_EN_STOP = new Set([
+  'and', 'the', 'for', 'with', 'from', 'that', 'this', 'have', 'has', 'are', 'was', 'were', 'you', 'your',
+  'our', 'their', 'will', 'can', 'not', 'but', 'all', 'any', 'use', 'used', 'using', 'more', 'than',
+  'into', 'over', 'also', 'such', 'per', 'via', 'to', 'of', 'in', 'on', 'at', 'by', 'as', 'is', 'it',
+]);
+
+/**
+ * 事实护栏：改写结果不能出现简历里没有的数字，也不能凭空多出英文技术词。
+ * 中文新名词很难完全自动识别，因此前端仍要求用户逐条勾选确认。
+ */
+function introducesNewFacts(original: string, replacement: string, resumeText: string, language: 'zh' | 'en'): boolean {
+  const numbers = replacement.match(/\d+(?:\.\d+)?/g) || [];
+  for (const n of numbers) {
+    if (!resumeText.includes(n) && !original.includes(n)) return true;
+  }
+  if (language === 'zh') {
+    for (const term of REWRITE_RISKY_TERMS) {
+      if (replacement.includes(term) && !resumeText.includes(term) && !original.includes(term)) return true;
+    }
+    const haystack = resumeText.toLowerCase();
+    const latin = replacement.match(/[A-Za-z][A-Za-z0-9+#.\-]{1,}/g) || [];
+    for (const word of latin) {
+      const key = word.toLowerCase();
+      if (!REWRITE_EN_STOP.has(key) && !haystack.includes(key)) return true;
+    }
+  }
+  return false;
+}
+
+function cleanRewriteSuggestions(
+  list: RewriteResult['suggestions'],
+  resumeText: string,
+  language: 'zh' | 'en',
+): RewriteResult['suggestions'] {
+  const seen = new Set<string>();
+  return list
+    .map((s) => ({ ...s, original: s.original.trim(), replacement: s.replacement.trim() }))
+    .filter((s) => {
+      if (!s.original || !s.replacement) return false;
+      if (s.original === s.replacement) return false;
+      if (!resumeText.includes(s.original)) return false;
+      if (seen.has(s.original)) return false;
+      if (introducesNewFacts(s.original, s.replacement, resumeText, language)) return false;
+      seen.add(s.original);
+      return true;
+    });
 }
 
 aiRouter.get('/ai/status', (_req, res) => {
@@ -75,6 +130,98 @@ aiRouter.get(
   ah(async (req, res) => {
     const job = getAiJob<{ result: SuggestionResult; meta: LlmMeta }>(String(req.params.jobId));
     if (!job || job.kind !== 'suggestion') throw new HttpError(404, '建议任务不存在或已过期，请重新生成');
+    if (job.status === 'pending') {
+      res.json({ status: 'pending' });
+      return;
+    }
+    if (job.status === 'error') {
+      res.json({ status: 'error', error: job.error });
+      return;
+    }
+    res.json({ status: 'done', result: job.result?.result, meta: job.result?.meta });
+  }),
+);
+
+/* 按 JD 改写：异步任务；模型只重排简历已有事实，original 必须能在简历中逐字定位。 */
+aiRouter.post(
+  '/ai/jd-rewrite',
+  ah(async (req, res) => {
+    const resumeText = requireText(req.body?.resumeText, '简历内容');
+    const jd = requireText(req.body?.jd, 'JD 内容', 30);
+    const jobTitle = str(req.body?.jobTitle, 120).trim();
+    const rawMissing = Array.isArray(req.body?.missingKeywords) ? req.body.missingKeywords : [];
+    const missingKeywords = rawMissing
+      .map((k: unknown) => str(k, 60).trim())
+      .filter(Boolean)
+      .slice(0, 12);
+    const language: 'zh' | 'en' =
+      req.body?.language === 'en' ? 'en' : req.body?.language === 'zh' ? 'zh' : detectJdLanguage(jd);
+    const jobId = randomUUID();
+    createAiJob(jobId, 'jd-rewrite', { jobTitle, language });
+    res.status(202).json({ jobId, status: 'pending' });
+
+    void (async () => {
+      try {
+        const basePrompt = jdRewritePrompt({ resumeText, jd, jobTitle, missingKeywords, language });
+        const { data, meta } = await chatJSON(rewriteSchema, basePrompt, {
+          tag: 'jd-rewrite',
+          temperature: 0.2,
+          maxTokens: 3200,
+        });
+        let suggestions = cleanRewriteSuggestions(data.suggestions, resumeText, language).slice(0, 5);
+
+        // 模型偶尔只给 1-2 条。补一次「只补不重复」的请求，尽量凑到 3 条以上。
+        if (suggestions.length > 0 && suggestions.length < 3) {
+          try {
+            const more = await chatJSON(
+              rewriteSchema,
+              [
+                ...basePrompt,
+                { role: 'assistant', content: JSON.stringify({ suggestions }) },
+                {
+                  role: 'user',
+                  content: `以上 ${suggestions.length} 条已通过校验。请再补充 ${
+                    3 - suggestions.length
+                  } 条不同的改写，不要重复这些 original：${suggestions
+                    .map((s) => `「${s.original}」`)
+                    .join('、')}。同样只能重排简历已有事实，并只输出 JSON 对象。`,
+                },
+              ],
+              { tag: 'jd-rewrite-fill', temperature: 0.25, maxTokens: 2200 },
+            );
+            suggestions = cleanRewriteSuggestions([...suggestions, ...more.data.suggestions], resumeText, language).slice(0, 5);
+          } catch {
+            // 补充失败不阻塞，已通过的条目仍然可用。
+          }
+        }
+
+        if (!suggestions.length) {
+          throw new LlmError('SCHEMA', '模型没有给出能在简历中逐字定位的原文片段');
+        }
+        const result: RewriteResult = { suggestions };
+        finishAiJob(jobId, { result, meta });
+      } catch (err) {
+        const e = err as LlmError;
+        failAiJob(jobId, {
+          code: e.code || 'LLM_FAILED',
+          message:
+            e.code === 'NO_KEY'
+              ? '服务端未配置智谱 API Key，暂时无法按 JD 改写'
+              : e.code === 'SCHEMA'
+                ? '生成的改写没有通过事实校验（可能包含简历中没有的经历、技术或数字），已全部拦截。请补充原文或重试'
+                : 'AI 暂时无法生成改写方案，请稍后重试',
+          detail: e.detail,
+        });
+      }
+    })();
+  }),
+);
+
+aiRouter.get(
+  '/ai/jd-rewrite/:jobId',
+  ah(async (req, res) => {
+    const job = getAiJob<{ result: RewriteResult; meta: LlmMeta }>(String(req.params.jobId));
+    if (!job || job.kind !== 'jd-rewrite') throw new HttpError(404, '改写任务不存在或已过期，请重新生成');
     if (job.status === 'pending') {
       res.json({ status: 'pending' });
       return;

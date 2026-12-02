@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db, nowIso } from '../db.js';
 import { HttpError, ah, str } from '../util.js';
+import { buildIcs, type IcsEvent } from '../ics.js';
 
 /**
  * 投递追踪：只记录“实际投出去的申请”，与目标岗位（JD 沉淀）区分开。
@@ -388,6 +389,108 @@ applicationsRouter.get('/applications/calendar', (req, res) => {
 
   events.sort((a, b) => a.date.localeCompare(b.date) || a.type.localeCompare(b.type));
   res.json({ from, to, events });
+});
+
+/**
+ * 求职日历导出：把投递截止、笔试/面试节点、跟进提醒导成手机可导入的 .ics。
+ * 只读聚合，不改数据；默认导出「近 30 天到未来 1 年」，可用 from/to 收窄。
+ */
+applicationsRouter.get('/applications/calendar.ics', (req, res) => {
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  const fmtDate = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const now = new Date();
+  const defaultFrom = new Date(now);
+  defaultFrom.setDate(defaultFrom.getDate() - 30);
+  const defaultTo = new Date(now);
+  defaultTo.setDate(defaultTo.getDate() + 365);
+  const from = String(req.query.from || fmtDate(defaultFrom));
+  const to = String(req.query.to || fmtDate(defaultTo));
+  if (!dateRe.test(from) || !dateRe.test(to) || from > to) {
+    throw new HttpError(400, '日期范围不正确，格式应为 YYYY-MM-DD');
+  }
+
+  const events: IcsEvent[] = [];
+
+  const deadlines = db
+    .prepare(
+      "SELECT id, title, company, deadline FROM job WHERE deadline IS NOT NULL AND deadline BETWEEN ? AND ? AND status != 'closed'",
+    )
+    .all(from, to) as { id: number; title: string; company: string; deadline: string }[];
+  for (const j of deadlines) {
+    events.push({
+      uid: `deadline-job-${j.id}@fenglin.local`,
+      start: j.deadline,
+      end: j.deadline,
+      allDay: true,
+      summary: `投递截止：${j.company ? `${j.company} · ` : ''}${j.title}`,
+      description: '目标岗位投递截止日。',
+    });
+  }
+
+  const followups = db
+    .prepare(
+      `SELECT id, company, title, next_action_at, next_action_note FROM application
+       WHERE next_action_at IS NOT NULL AND next_action_at BETWEEN ? AND ?
+         AND stage NOT IN ('offer', 'rejected', 'withdrawn')`,
+    )
+    .all(from, to) as {
+    id: number;
+    company: string;
+    title: string;
+    next_action_at: string;
+    next_action_note: string;
+  }[];
+  for (const a of followups) {
+    events.push({
+      uid: `followup-app-${a.id}@fenglin.local`,
+      start: a.next_action_at,
+      end: a.next_action_at,
+      allDay: true,
+      summary: `跟进提醒：${a.company} · ${a.title}`,
+      description: a.next_action_note || '投递跟进提醒。',
+    });
+  }
+
+  const stageLabels: Record<string, string> = {
+    written: '笔试',
+    interview1: '一面',
+    interview2: '二面',
+    hr: 'HR 面',
+  };
+  const stageLogs = db
+    .prepare(
+      `SELECT l.id, l.to_stage, l.note, l.changed_at, a.company, a.title
+       FROM application_stage_log l
+       JOIN application a ON a.id = l.application_id
+       WHERE l.to_stage IN ('written', 'interview1', 'interview2', 'hr')
+         AND substr(l.changed_at, 1, 10) BETWEEN ? AND ?`,
+    )
+    .all(from, to) as {
+    id: number;
+    to_stage: string;
+    note: string;
+    changed_at: string;
+    company: string;
+    title: string;
+  }[];
+  for (const log of stageLogs) {
+    const label = stageLabels[log.to_stage] || '面试';
+    const timed = /T\d{2}:\d{2}/.test(log.changed_at);
+    events.push({
+      uid: `stage-log-${log.id}@fenglin.local`,
+      start: timed ? log.changed_at : log.changed_at.slice(0, 10),
+      end: null,
+      allDay: !timed,
+      summary: `${label}：${log.company} · ${log.title}`,
+      description: log.note || `${label}阶段记录。`,
+    });
+  }
+
+  res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="job-calendar_${from}_${to}.ics"`);
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(buildIcs(events, '枫林求职日历'));
 });
 
 /* ── P4 批次 B：投递转化分析（只读聚合，不改写任何数据） ─────── */

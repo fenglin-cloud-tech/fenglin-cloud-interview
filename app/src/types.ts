@@ -133,6 +133,69 @@ export interface ResumeDiffLine {
   text: string;
 }
 
+/** 按 JD 改写：original 必须能在简历中逐字找到。 */
+export interface RewriteSuggestion {
+  gap: string;
+  original: string;
+  replacement: string;
+  reason: string;
+  keywords: string[];
+}
+
+export interface RewriteResult {
+  suggestions: RewriteSuggestion[];
+}
+
+export interface ScorecardDims {
+  structure: number | null;
+  evidence: number | null;
+  jobFit: number | null;
+  expression: number | null;
+}
+
+export interface ScorecardInterview {
+  id: number;
+  startedAt: string;
+  endedAt: string | null;
+  jobId: number | null;
+  jobTitle: string;
+  resumeId: number | null;
+  resumeTitle: string | null;
+  overallScore: number | null;
+  turns: number;
+  dims: ScorecardDims;
+  level: string;
+}
+
+export interface ScorecardData {
+  generatedAt: string;
+  interviews: ScorecardInterview[];
+  averages: ScorecardDims;
+  jobGroups: { jobId: number; title: string; count: number }[];
+  notes: string[];
+}
+
+export interface BatchImportItem {
+  jobId: number;
+  title: string;
+  company: string;
+  created: boolean;
+  score: number | null;
+  source: 'llm' | 'local' | 'none';
+  verdict: string;
+  missingKeywords: string[];
+}
+
+export interface BatchImportResult {
+  created: number;
+  reused: number;
+  duplicates: number;
+  skipped: number;
+  scored: number;
+  truncated: boolean;
+  items: BatchImportItem[];
+}
+
 export interface ResumeDiff {
   a: { id: number; title: string; updated_at: string };
   b: { id: number; title: string; updated_at: string };

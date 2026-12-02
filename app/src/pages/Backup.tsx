@@ -3,6 +3,7 @@ import { api } from '../api';
 import { Button, Callout, Card, Modal, PageHeader } from '../components/ui';
 import { useApp } from '../state';
 import { recordBackupExport } from '../lib/backup-reminder';
+import { downloadFrom } from '../lib/download';
 
 const CLEAR_MODULES: {
   key: 'interviews' | 'reviews' | 'bank' | 'applications';
@@ -197,6 +198,9 @@ export function Backup() {
         eyebrow="本地数据 · 备份与迁移"
         title="导出与导入"
         desc="作品没有账号体系，进度只存在当前实例。把档案导出成一个 JSON 文件，换设备或清空前导入即可继续。"
+        actions={
+          <Button onClick={() => downloadFrom('/api/dossier/archive.html')}>导出完整档案（HTML）</Button>
+        }
       />
 
       <div className="backup-grid">

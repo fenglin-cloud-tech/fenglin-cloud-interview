@@ -29,6 +29,9 @@ import type {
   MatchMatrix,
   PitchResultData,
   ResumeDiff,
+  RewriteResult,
+  BatchImportResult,
+  ScorecardData,
   TrainingTask,
   ReviewPlan,
   ReviewKind,
@@ -59,7 +62,7 @@ export interface InterviewJobError {
 
 export type InterviewJobResponse<T> =
   | { status: 'pending' }
-  | { status: 'done'; result: T }
+  | { status: 'done'; result: T; meta?: LlmMeta }
   | { status: 'error'; error?: InterviewJobError };
 
 export interface AnswerJobResult {
@@ -91,6 +94,7 @@ function needsAiConsent(path: string): boolean {
   return (
     /^\/interviews\/\d+\/(answer|finish)$/.test(path) ||
     /^\/jobs\/\d+\/skills$/.test(path) ||
+    path === '/jobs/batch-import' ||
     path === '/pitch/generate' ||
     /^\/bank\/\d+\/card\/generate$/.test(path) ||
     /^\/interviews\/\d+\/turns\/\d+\/skip$/.test(path)
@@ -256,6 +260,17 @@ export const api = {
     put<{ resume: Resume }>(`/resumes/${id}`, body),
   deleteResume: (id: number) => del<{ ok: boolean }>(`/resumes/${id}`),
   resumeDiff: (a: number, b: number) => request<ResumeDiff>(`/resumes/${a}/diff/${b}`),
+  rewriteByJd: (body: {
+    resumeText: string;
+    jd: string;
+    jobTitle?: string;
+    missingKeywords?: string[];
+    language?: 'zh' | 'en';
+  }) => post<{ jobId: string; status: 'pending' }>('/ai/jd-rewrite', body),
+  rewriteByJdJob: (jobId: string) =>
+    request<InterviewJobResponse<RewriteResult>>(`/ai/jd-rewrite/${jobId}`),
+  applyResumeRewrite: (id: number, changes: { original: string; replacement: string }[]) =>
+    post<{ resume: Resume; applied: number; snapshotId: number }>(`/resumes/${id}/rewrite`, { changes }),
 
   experiences: (params?: { q?: string; jobId?: number | null; limit?: number }) => {
     const sp = new URLSearchParams();
@@ -292,7 +307,21 @@ export const api = {
   ) => put<{ experience: ExperienceCard }>(`/experiences/${id}`, body),
   deleteExperience: (id: number) => del<{ ok: boolean }>(`/experiences/${id}`),
 
+  scorecards: (params: { jobId?: number; interviewId?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.jobId) qs.set('jobId', String(params.jobId));
+    if (params.interviewId) qs.set('interviewId', String(params.interviewId));
+    const suffix = qs.toString() ? `?${qs}` : '';
+    return request<ScorecardData>(`/stats/scorecards${suffix}`);
+  },
   jobs: () => request<{ jobs: Job[] }>('/jobs'),
+  batchImportJds: (body: { text: string; resumeId?: number | null }) =>
+    post<{ jobId: string; status: 'pending'; detected: number; duplicates: number; truncated: boolean }>(
+      '/jobs/batch-import',
+      body,
+    ),
+  batchImportJob: (jobId: string) =>
+    request<InterviewJobResponse<BatchImportResult>>(`/jobs/batch-import/${jobId}`),
   createJob: (body: {
     title: string;
     company?: string;

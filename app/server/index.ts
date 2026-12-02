@@ -1,4 +1,4 @@
-﻿import express, { type NextFunction, type Request, type Response } from 'express';
+﻿﻿import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,7 @@ import { reviewRouter } from './routes/review.js';
 import { demoRouter } from './routes/demo.js';
 import { BACKUP_ROUTER } from './routes/backup.js';
 import { applicationsRouter } from './routes/applications.js';
+import { jobsBatchRouter } from './routes/jobs-batch.js';
 import { experiencesRouter } from './routes/experiences.js';
 import { skillsRouter } from './routes/skills.js';
 import { trainingRouter } from './routes/training.js';
@@ -45,6 +46,7 @@ function needsAiLimit(pathname: string): boolean {
   return (
     /^\/interviews\/\d+\/(answer|finish)$/.test(pathname) ||
     /^\/jobs\/\d+\/skills$/.test(pathname) ||
+    pathname === '/jobs/batch-import' ||
     pathname === '/pitch/generate' ||
     /^\/bank\/\d+\/card\/generate$/.test(pathname) ||
     /^\/interviews\/\d+\/turns\/\d+\/skip$/.test(pathname)
@@ -62,7 +64,9 @@ app.use('/api', (req, res, next) => {
     aiDayCount = 0;
     aiBuckets.clear();
   }
-  if (env.aiDailyLimit > 0 && aiDayCount >= env.aiDailyLimit) {
+  // 批量导入一次请求会在后台调用多次模型，按权重占用额度，避免绕过限流。
+  const cost = req.path === '/jobs/batch-import' ? 4 : 1;
+  if (env.aiDailyLimit > 0 && aiDayCount + cost > env.aiDailyLimit) {
     res.status(429).json({ error: { code: 'AI_DAILY_LIMIT', message: '今日 AI 调用额度已用完，请明天再试' } });
     return;
   }
@@ -73,7 +77,7 @@ app.use('/api', (req, res, next) => {
     bucket = { count: 0, resetAt: now + 60_000 };
     aiBuckets.set(ip, bucket);
   }
-  if (env.aiRateLimitPerMin > 0 && bucket.count >= env.aiRateLimitPerMin) {
+  if (env.aiRateLimitPerMin > 0 && bucket.count + cost > env.aiRateLimitPerMin) {
     res.setHeader('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
     res.status(429).json({
       error: {
@@ -83,8 +87,8 @@ app.use('/api', (req, res, next) => {
     });
     return;
   }
-  bucket.count += 1;
-  aiDayCount += 1;
+  bucket.count += cost;
+  aiDayCount += cost;
   next();
 });
 
@@ -95,6 +99,7 @@ app.use('/api', reviewRouter);
 app.use('/api', demoRouter);
 app.use('/api', BACKUP_ROUTER);
 app.use('/api', applicationsRouter);
+app.use('/api', jobsBatchRouter);
 app.use('/api', experiencesRouter);
 app.use('/api', skillsRouter);
 app.use('/api', trainingRouter);

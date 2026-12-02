@@ -132,6 +132,59 @@ coreRouter.put('/resumes/:id', (req, res) => {
   res.json({ resume: resumeRow(id) });
 });
 
+/**
+ * 按 JD 改写写回：逐条校验 original 能在简历中原样找到，只替换第一处。
+ * 写回前自动生成一份「改写前快照」，并把当前版本挂到快照下面，版本谱系不丢。
+ */
+coreRouter.post('/resumes/:id/rewrite', (req, res) => {
+  const id = idOf(req);
+  const row = resumeRow(id);
+  if (!row) throw new HttpError(404, '简历不存在');
+  const raw = Array.isArray(req.body?.changes) ? req.body.changes : [];
+  if (!raw.length) throw new HttpError(400, '请至少选择一条改写');
+  if (raw.length > 10) throw new HttpError(400, '一次最多写回 10 条改写');
+
+  let content = String(row.content ?? '');
+  const applied: { original: string; replacement: string }[] = [];
+  for (const item of raw) {
+    const change = (item ?? {}) as { original?: unknown; replacement?: unknown };
+    const original = str(change.original, 4000).trim();
+    const replacement = str(change.replacement, 20000).trim();
+    if (original.length < 4 || !replacement || original === replacement) continue;
+    if (!content.includes(original)) continue;
+    content = content.replace(original, replacement);
+    applied.push({ original, replacement });
+  }
+  if (!applied.length) {
+    throw new HttpError(400, '没有找到可替换的原文，可能简历已被修改，请重新生成改写方案');
+  }
+  if (content.length > 40000) throw new HttpError(400, '改写后的简历超过 40000 字，请减少改写条数');
+
+  const now = nowIso();
+  const title = String(row.title ?? '简历');
+  const snapshot = db
+    .prepare(
+      'INSERT INTO resume (title, content, job_id, parent_id, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(
+      `${title} · 改写前快照`,
+      String(row.content ?? ''),
+      (row.job_id as number | null) ?? null,
+      (row.parent_id as number | null) ?? null,
+      'ai',
+      now,
+      now,
+    );
+  const snapshotId = Number(snapshot.lastInsertRowid);
+  db.prepare('UPDATE resume SET content = ?, parent_id = ?, updated_at = ? WHERE id = ?').run(
+    content,
+    snapshotId,
+    now,
+    id,
+  );
+  res.json({ resume: resumeRow(id), applied: applied.length, snapshotId });
+});
+
 coreRouter.delete('/resumes/:id', (req, res) => {
   const id = idOf(req);
   db.prepare('DELETE FROM resume WHERE id = ?').run(id);

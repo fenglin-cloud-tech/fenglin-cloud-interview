@@ -42,6 +42,23 @@ export const jdMatchSchema = z.object({
 });
 export type JdMatchResult = z.infer<typeof jdMatchSchema>;
 
+/** 按 JD 改写：只允许重排原文事实，original 必须能在简历中逐字找到。 */
+export const rewriteSchema = z.object({
+  suggestions: z
+    .array(
+      z.object({
+        gap: z.string().catch(''),
+        original: z.string().min(4),
+        replacement: z.string().min(4),
+        reason: z.string().catch(''),
+        keywords: z.array(z.string()).catch([]),
+      }),
+    )
+    .min(1)
+    .max(8),
+});
+export type RewriteResult = z.infer<typeof rewriteSchema>;
+
 export const questionSchema = z.object({
   question: z.string().min(1),
   focus: z.string().catch(''),

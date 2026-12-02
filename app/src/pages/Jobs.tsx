@@ -2,17 +2,28 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { useApp } from '../state';
-import type { Job } from '../types';
+import type { BatchImportResult, Job } from '../types';
 import { formatDateTime } from '../lib/format';
 import { openPrintView } from '../lib/download';
-import { Button, Card, Chip, EmptyState, ErrorState, Field, Modal, PageHeader, PageSkeleton } from '../components/ui';
+import {
+  Button,
+  BusyProgress,
+  Card,
+  Chip,
+  EmptyState,
+  ErrorState,
+  Field,
+  Modal,
+  PageHeader,
+  PageSkeleton,
+} from '../components/ui';
 
 const PRIORITY_LABEL: Record<number, string> = { 0: '普通', 1: '高优先', 2: '紧急' };
 const STATUS_LABEL: Record<string, string> = { open: '开放中', paused: '已暂停', closed: '已关闭' };
 
 export function Jobs() {
   const navigate = useNavigate();
-  const { jobs, refreshJobs, setActiveJob, activeJob, toast } = useApp();
+  const { jobs, refreshJobs, setActiveJob, activeJob, resumes, activeResume, toast } = useApp();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -34,6 +45,15 @@ export function Jobs() {
   const [jdFetching, setJdFetching] = useState(false);
   const [jdMsg, setJdMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [jdUndo, setJdUndo] = useState<string | null>(null);
+
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchText, setBatchText] = useState('');
+  const [batchResumeId, setBatchResumeId] = useState<number | null>(null);
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [batchStart, setBatchStart] = useState(0);
+  const [batchError, setBatchError] = useState<string | null>(null);
+  const [batchResult, setBatchResult] = useState<BatchImportResult | null>(null);
+  const [batchDetected, setBatchDetected] = useState<number | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -138,6 +158,66 @@ export function Jobs() {
     }
   };
 
+  const openBatch = () => {
+    setBatchOpen(true);
+    setBatchText('');
+    setBatchResumeId(activeResume?.id ?? resumes[0]?.id ?? null);
+    setBatchError(null);
+    setBatchResult(null);
+    setBatchDetected(null);
+  };
+
+  const pollBatch = async (jobId: string) => {
+    let delay = 1200;
+    let failures = 0;
+    for (let i = 0; i < 150; i += 1) {
+      await new Promise((r) => window.setTimeout(r, delay));
+      try {
+        const job = await api.batchImportJob(jobId);
+        failures = 0;
+        if (job.status === 'done' && job.result) {
+          setBatchResult(job.result);
+          await refreshJobs();
+          toast(
+            `批量导入完成：新增 ${job.result.created} 个、复用 ${job.result.reused} 个${
+              job.result.scored ? `，已打分 ${job.result.scored} 个` : ''
+            }`,
+            'ok',
+          );
+          return;
+        }
+        if (job.status === 'error') {
+          setBatchError(job.error?.message || '批量导入失败');
+          return;
+        }
+      } catch (e) {
+        const transient = e instanceof ApiError && (e.code === 'TIMEOUT' || e.code === 'NETWORK');
+        if (!transient || failures >= 2) throw e;
+        failures += 1;
+      }
+      delay = Math.min(Math.round(delay * 1.3), 5000);
+    }
+    setBatchError('批量导入超时，请关闭后查看岗位列表是否已导入');
+  };
+
+  const runBatch = async () => {
+    if (batchText.trim().length < 30) return toast('请至少粘贴一段完整 JD（30 字以上）', 'err');
+    setBatchLoading(true);
+    setBatchStart(Date.now());
+    setBatchError(null);
+    setBatchResult(null);
+    setBatchDetected(null);
+    try {
+      const r = await api.batchImportJds({ text: batchText, resumeId: batchResumeId });
+      setBatchDetected(r.detected);
+      await pollBatch(r.jobId);
+    } catch (e) {
+      setBatchError(e instanceof ApiError ? e.message : '批量导入失败');
+    } finally {
+      setBatchLoading(false);
+    }
+  };
+
   const remove = async () => {
     if (!confirming) return;
     try {
@@ -159,6 +239,7 @@ export function Jobs() {
         actions={
           <div className="row gap-8 wrap">
             <Button onClick={() => navigate('/jobs/match')}>匹配矩阵</Button>
+            <Button onClick={openBatch}>批量导入 JD</Button>
             <Button variant="ink" onClick={openCreate}>
               新建岗位
             </Button>
@@ -375,6 +456,107 @@ export function Jobs() {
             placeholder={'岗位职责：\n1. ...\n任职要求：\n1. ...'}
           />
         </Field>
+      </Modal>
+
+      <Modal
+        open={batchOpen}
+        title="批量导入 JD"
+        onClose={() => !batchLoading && setBatchOpen(false)}
+        wide
+        footer={
+          <>
+            <Button variant="quiet" onClick={() => setBatchOpen(false)} disabled={batchLoading}>
+              关闭
+            </Button>
+            <Button
+              variant="ink"
+              onClick={() => void runBatch()}
+              loading={batchLoading}
+              disabled={batchLoading || batchText.trim().length < 30}
+            >
+              切分并打分
+            </Button>
+          </>
+        }
+      >
+        <Field
+          label="粘贴多段 JD"
+          hint="用空行、--- 或「岗位二/职位2」分隔；会自动去重，最多处理 8 段。"
+        >
+          <textarea
+            className="textarea"
+            rows={12}
+            value={batchText}
+            onChange={(e) => setBatchText(e.target.value)}
+            placeholder={'岗位一：Java 后端实习\n岗位职责：...\n任职要求：...\n\n---\n\n岗位二：数据分析实习\n岗位职责：...\n任职要求：...'}
+            disabled={batchLoading}
+          />
+        </Field>
+        <Field label="用哪份简历打分" hint="不选也可以只导入岗位，稍后再逐个匹配">
+          <select
+            className="input"
+            value={batchResumeId ?? ''}
+            onChange={(e) => setBatchResumeId(e.target.value ? Number(e.target.value) : null)}
+            disabled={batchLoading}
+          >
+            <option value="">暂不打分</option>
+            {resumes.map((r) => (
+              <option key={r.id} value={r.id}>
+                #{r.id} {r.title}
+              </option>
+            ))}
+          </select>
+        </Field>
+
+        {batchDetected !== null && <p className="muted small">已识别 {batchDetected} 段 JD，正在建岗位并打分…</p>}
+        {batchLoading && (
+          <BusyProgress
+            label="正在切分、去重并逐个打分"
+            start={batchStart}
+            note="多段 JD 会依次调用现有 AI 通道；模型不可用时自动降级为本地关键词比对"
+          />
+        )}
+        {batchError && <ErrorState message={batchError} onRetry={() => void runBatch()} />}
+        {batchResult && (
+          <div className="batch-result">
+            <div className="row gap-8 wrap">
+              <Chip tone="green">新增 {batchResult.created}</Chip>
+              <Chip tone="blue">复用 {batchResult.reused}</Chip>
+              <Chip tone="amber">去重 {batchResult.duplicates}</Chip>
+              <Chip tone="ink">已打分 {batchResult.scored}</Chip>
+              {batchResult.truncated && <Chip tone="red">超过 8 段，已截断</Chip>}
+            </div>
+            <div className="batch-result-list">
+              {batchResult.items.map((it) => (
+                <div className="batch-result-row" key={it.jobId}>
+                  <div className="batch-score">{it.score ?? '—'}</div>
+                  <div className="batch-main">
+                    <div className="batch-title">
+                      {it.title}
+                      {it.company && <span className="muted"> · {it.company}</span>}
+                    </div>
+                    <div className="muted small">
+                      {it.created ? '新建岗位' : '复用已有岗位'}
+                      {it.source === 'local' ? ' · 本地降级' : it.source === 'llm' ? ' · AI 打分' : ' · 未打分'}
+                    </div>
+                    {it.missingKeywords.length > 0 && (
+                      <div className="chip-row" style={{ marginTop: 6 }}>
+                        {it.missingKeywords.slice(0, 5).map((k) => (
+                          <Chip key={k} tone="amber">
+                            缺 {k}
+                          </Chip>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <Button variant="ink" onClick={() => navigate('/jobs/match')}>
+              去匹配矩阵看排序
+            </Button>
+          </div>
+        )}
       </Modal>
 
       <Modal

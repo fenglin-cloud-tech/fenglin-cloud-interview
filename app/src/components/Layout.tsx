@@ -52,6 +52,7 @@ const NAV = [
     group: '面试',
     items: [
       { to: '/interviews', label: '模拟面试', icon: 'mic' },
+      { to: '/scorecards', label: '面试评分卡', icon: 'target' },
       { to: '/plan', label: '7 天计划', icon: 'target' },
       { to: '/pitch', label: '自我介绍', icon: 'wand' },
       { to: '/reviews', label: '复盘记录', icon: 'notebook' },
@@ -305,6 +306,7 @@ function pathLabel(path: string): string {
     ['/jobs', '目标岗位'],
     ['/optimize', '简历优化'],
     ['/interviews', '模拟面试'],
+    ['/scorecards', '面试评分卡'],
     ['/plan', '7 天计划'],
     ['/weekly', '求职周报'],
     ['/pitch', '自我介绍'],

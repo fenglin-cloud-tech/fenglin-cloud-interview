@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
-import type { Session } from '../types';
+import type { ScorecardInterview, Session } from '../types';
 import { formatDateTime } from '../lib/format';
 import { SHARE_PRIVACY_CONFIRM, buildInterviewShareHtml, downloadShareHtml } from '../lib/share';
 
@@ -25,6 +25,7 @@ export function InterviewReport() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [creatingReview, setCreatingReview] = useState(false);
+  const [scorecard, setScorecard] = useState<ScorecardInterview | null>(null);
 
   const load = () => {
     setLoading(true);
@@ -36,6 +37,12 @@ export function InterviewReport() {
       .finally(() => setLoading(false));
   };
   useEffect(load, [ivId]);
+  useEffect(() => {
+    api
+      .scorecards({ interviewId: ivId })
+      .then((d) => setScorecard(d.interviews[0] ?? null))
+      .catch(() => setScorecard(null));
+  }, [ivId]);
 
   const report = session?.interview.report;
 
@@ -181,6 +188,45 @@ export function InterviewReport() {
           </ul>
         </Card>
       </div>
+
+      {scorecard && (
+        <Card
+          title="四维评分卡"
+          subtitle="结构 / 证据 / 岗位贴合 / 表达；岗位贴合按岗位 JD 关键词覆盖本次回答自动计算"
+          extra={
+            <Link className="link-btn" to="/scorecards">
+              看跨场次趋势
+            </Link>
+          }
+        >
+          <div className="scorecard-grid">
+            {[
+              { key: 'structure', label: '结构', color: '#2f8f83' },
+              { key: 'evidence', label: '证据', color: '#c08a2e' },
+              { key: 'jobFit', label: '岗位贴合', color: '#5b7bd5' },
+              { key: 'expression', label: '表达', color: '#a95fc0' },
+            ].map((dim) => {
+              const value = scorecard.dims[dim.key as keyof ScorecardInterview['dims']];
+              return (
+                <div className="scorecard-tile" key={dim.key}>
+                  <div className="scorecard-tile-head">
+                    <span>{dim.label}</span>
+                    <strong style={{ color: dim.color }}>{value ?? '—'}</strong>
+                  </div>
+                  <div className="scorecard-bar">
+                    <i style={{ width: `${value ?? 0}%`, background: dim.color }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {scorecard.dims.jobFit === null && (
+            <p className="muted small" style={{ marginTop: 10 }}>
+              本场没有关联带 JD 的岗位，岗位贴合暂不计算。
+            </p>
+          )}
+        </Card>
+      )}
 
       <div className="report-cols">
         <Card title="薄弱环节" subtitle="下一场重点盯这几处">

@@ -18,6 +18,7 @@ const JobSkills = lazy(() => import('./pages/JobSkills').then((m) => ({ default:
 const MatchMatrix = lazy(() => import('./pages/MatchMatrix').then((m) => ({ default: m.MatchMatrix })));
 const Optimize = lazy(() => import('./pages/Optimize').then((m) => ({ default: m.Optimize })));
 const Interviews = lazy(() => import('./pages/Interviews').then((m) => ({ default: m.Interviews })));
+const Scorecards = lazy(() => import('./pages/Scorecards').then((m) => ({ default: m.Scorecards })));
 const Plan = lazy(() => import('./pages/Plan').then((m) => ({ default: m.Plan })));
 const Weekly = lazy(() => import('./pages/Weekly').then((m) => ({ default: m.Weekly })));
 const Pitch = lazy(() => import('./pages/Pitch').then((m) => ({ default: m.Pitch })));
@@ -80,6 +81,7 @@ export function App() {
                 <Route path="jobs/match" element={<MatchMatrix />} />
                 <Route path="optimize" element={<Optimize />} />
                 <Route path="interviews" element={<Interviews />} />
+                <Route path="scorecards" element={<Scorecards />} />
                 <Route path="plan" element={<Plan />} />
                 <Route path="weekly" element={<Weekly />} />
                 <Route path="pitch" element={<Pitch />} />
