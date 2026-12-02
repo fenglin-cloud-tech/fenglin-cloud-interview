@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { Button, Callout, Card, Chip, EmptyState, Field, Modal, PageHeader, PageSkeleton } from '../components/ui';
 import { useApp } from '../state';
@@ -122,12 +122,25 @@ export function Applications() {
   });
   const [calendar, setCalendar] = useState<ApplicationCalendar | null>(null);
   const [calendarLoading, setCalendarLoading] = useState(false);
+  const monthInitialized = useRef(false);
 
   const load = async () => {
     setLoading(true);
     try {
       const r = await api.applications();
       setApps(r.applications);
+      if (!monthInitialized.current && r.applications.length) {
+        monthInitialized.current = true;
+        const months = r.applications
+          .map((a) => (a.appliedOn || '').slice(0, 7))
+          .filter((m) => /^\d{4}-\d{2}$/.test(m))
+          .sort();
+        const latest = months[months.length - 1];
+        const now = new Date();
+        const current = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        // 当前月没有任何投递、但有更早的示例/真实记录时，日历直接落在最近有记录的月份，避免首屏空白。
+        if (latest && !months.includes(current)) setMonth(latest);
+      }
     } catch (e) {
       toast(e instanceof ApiError ? e.message : '投递记录加载失败', 'err');
     } finally {
