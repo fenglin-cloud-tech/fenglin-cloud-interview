@@ -8,6 +8,7 @@ import type { FeedbackResult, ReportResult } from '../schemas.js';
 import {
   FOLLOWUP_FOCUS_LABEL,
   ROUNDS,
+  adaptDifficulty,
   effectiveMaxDepth,
   effectiveThreshold,
   isDifficultyKey,
@@ -134,6 +135,8 @@ interface SeedInfo {
   language: InterviewLanguage;
   preset: PresetKey;
   difficulty: DifficultyKey;
+  adaptiveDifficulty?: DifficultyKey;
+  adaptive?: { base: DifficultyKey; effective: DifficultyKey; avg: number | null; reason: string };
 }
 
 /** seed_json 兼容两种格式：旧题库模式存 string[]，新模式存 {source, direction, language, preset}。 */
@@ -155,6 +158,8 @@ function seedOf(iv: InterviewRow): SeedInfo {
       language?: unknown;
       preset?: unknown;
       difficulty?: unknown;
+      adaptiveDifficulty?: unknown;
+      adaptive?: unknown;
       questions?: unknown;
       bank?: unknown;
     };
@@ -172,6 +177,11 @@ function seedOf(iv: InterviewRow): SeedInfo {
       language: o.language === 'en' ? 'en' : 'zh',
       preset: isPresetKey(o.preset) ? o.preset : 'standard',
       difficulty: isDifficultyKey(o.difficulty) ? o.difficulty : 'standard',
+      adaptiveDifficulty: isDifficultyKey(o.adaptiveDifficulty) ? o.adaptiveDifficulty : undefined,
+      adaptive:
+        o.adaptive && typeof o.adaptive === 'object'
+          ? (o.adaptive as { base: DifficultyKey; effective: DifficultyKey; avg: number | null; reason: string })
+          : undefined,
     };
   }
   return {
@@ -329,7 +339,7 @@ async function makeQuestion(
         experiences: experienceSnippet(iv.job_id),
         language: seed.language,
         preset: seed.preset,
-        difficulty: seed.difficulty,
+        difficulty: seed.adaptiveDifficulty || seed.difficulty,
       }),
       { tag: `question-${roundKey}`, temperature: 0.75, maxTokens: 500 },
     );
@@ -388,6 +398,14 @@ function sessionPayload(ivId: number) {
       language: seedInfo.language,
       preset: seedInfo.preset,
       difficulty: seedInfo.difficulty,
+      adaptive:
+        seedInfo.adaptive ||
+        {
+          base: seedInfo.difficulty,
+          effective: seedInfo.adaptiveDifficulty || seedInfo.difficulty,
+          avg: null,
+          reason: '按手动难度',
+        },
       report: parseJson<ReportResult | null>(iv.report_json, null),
       seed: parseJson<unknown>(iv.seed_json, []),
     },
@@ -734,10 +752,24 @@ async function runAnswerJob(id: number, turnId: number, answer: string) {
   const answeredCount = db
     .prepare('SELECT COUNT(*) AS n FROM interview_turn WHERE interview_id = ? AND answer IS NOT NULL')
     .get(id) as { n: number };
-  // 追问：层数与阈值由面试预设决定（压力面更易追问，HR 面更克制），方向限定为项目细节 / 数据来源 / 个人贡献
+  // 追问：层数与阈值由面试预设决定（压力面更易追问，HR 面更克制），方向限定为项目细节 / 数据来源 / 个人贡献。
+  // 自适应难度：最近作答有结构、有数据就升一档，空泛就退回具体场景；手动难度作为上下限。
   const seedNow = seedOf(iv);
-  const maxDepth = effectiveMaxDepth(seedNow.preset, seedNow.difficulty);
-  const threshold = effectiveThreshold(seedNow.preset, seedNow.difficulty);
+  const recentScores = db
+    .prepare(
+      'SELECT score FROM interview_turn WHERE interview_id = ? AND score IS NOT NULL ORDER BY answered_at DESC, id DESC LIMIT 2',
+    )
+    .all(id) as { score: number }[];
+  const evidenceBonus = (signals.hasQuant ? 4 : 0) + (signals.structured ? 4 : 0);
+  const adaptive = adaptDifficulty(seedNow.difficulty, [...recentScores.map((r) => r.score), score], evidenceBonus);
+  const nextSeed = {
+    ...seedNow,
+    adaptiveDifficulty: adaptive.effective,
+    adaptive: { base: seedNow.difficulty, effective: adaptive.effective, avg: adaptive.avg, reason: adaptive.reason },
+  };
+  db.prepare('UPDATE interview SET seed_json = ? WHERE id = ?').run(JSON.stringify(nextSeed), id);
+  const maxDepth = effectiveMaxDepth(seedNow.preset, adaptive.effective);
+  const threshold = effectiveThreshold(seedNow.preset, adaptive.effective);
   const followable =
     turn.round_key === 'professional' || turn.round_key === 'behavioral' || turn.round_key === 'practice';
   const canFollow = followable && turn.depth < maxDepth && score < threshold && answeredCount.n + 1 < 18;

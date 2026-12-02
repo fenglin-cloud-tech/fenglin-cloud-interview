@@ -49,6 +49,9 @@ import type {
   CompanyExperience,
   CompanyReminder,
   RhythmData,
+  CrossGapData,
+  TimelineData,
+  ConsistencyData,
 } from './types';
 import { recordBackupWrite } from './lib/backup-reminder';
 
@@ -219,6 +222,11 @@ export const api = {
   rhythm: () => request<RhythmData>('/stats/rhythm'),
   rhythmCheckin: (body: { week?: string; status?: string; prepMinutes?: number; note?: string }) =>
     post<{ checkin: { week: string; status: string; prepMinutes: number; note: string } }>('/rhythm/checkin', body),
+  crossGaps: () => request<CrossGapData>('/insights/cross-gap'),
+  timeline: () => request<TimelineData>('/timeline'),
+  consistency: () => request<ConsistencyData>('/consistency'),
+  fixConsistency: (key: string) => post<{ ok: boolean; message: string }>('/consistency/fix', { key }),
+  ignoreConsistency: (key: string) => post<{ ok: boolean }>('/consistency/ignore', { key }),
   dossier: () => request<Dossier>('/dossier'),
   exportBackup: async () => {
     const res = await fetch('/api/backup/export');

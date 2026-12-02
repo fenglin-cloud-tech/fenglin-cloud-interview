@@ -34,6 +34,8 @@ const Backup = lazy(() => import('./pages/Backup').then((m) => ({ default: m.Bac
 const Applications = lazy(() => import('./pages/Applications').then((m) => ({ default: m.Applications })));
 const Materials = lazy(() => import('./pages/Materials').then((m) => ({ default: m.Materials })));
 const CompanyNotes = lazy(() => import('./pages/CompanyNotes').then((m) => ({ default: m.CompanyNotes })));
+const Timeline = lazy(() => import('./pages/Timeline').then((m) => ({ default: m.Timeline })));
+const Consistency = lazy(() => import('./pages/Consistency').then((m) => ({ default: m.Consistency })));
 const Offers = lazy(() => import('./pages/Offers').then((m) => ({ default: m.Offers })));
 const ImportResume = lazy(() => import('./pages/ImportResume').then((m) => ({ default: m.ImportResume })));
 const PrintResume = lazy(() => import('./pages/PrintResume').then((m) => ({ default: m.PrintResume })));
@@ -98,6 +100,8 @@ export function App() {
                 <Route path="applications" element={<Applications />} />
                 <Route path="materials" element={<Materials />} />
                 <Route path="company-notes" element={<CompanyNotes />} />
+                <Route path="timeline" element={<Timeline />} />
+                <Route path="consistency" element={<Consistency />} />
                 <Route path="offers" element={<Offers />} />
                 <Route path="*" element={<NotFound />} />
               </Route>

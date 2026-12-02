@@ -24,6 +24,7 @@ import { reportsRouter } from './routes/reports.js';
 import { materialsRouter } from './routes/materials.js';
 import { companyExperienceRouter } from './routes/company-experience.js';
 import { rhythmRouter } from './routes/rhythm.js';
+import { insightsRouter } from './routes/insights.js';
 import { backfillTurnTags } from './tags.js';
 
 const app = express();
@@ -114,6 +115,7 @@ app.use('/api', reportsRouter);
 app.use('/api', materialsRouter);
 app.use('/api', companyExperienceRouter);
 app.use('/api', rhythmRouter);
+app.use('/api', insightsRouter);
 
 // DATA-04：旧库回填薄弱标签；失败不影响启动。
 try {

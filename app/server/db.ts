@@ -266,6 +266,11 @@ CREATE TABLE IF NOT EXISTS company_experience (
   created_at    TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS consistency_ignore (
+  key        TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS rhythm_checkin (
   week         TEXT PRIMARY KEY,
   status       TEXT NOT NULL DEFAULT '',

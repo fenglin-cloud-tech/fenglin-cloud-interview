@@ -19,6 +19,7 @@ import {
 import { useApp } from '../state';
 
 const DRAFT_PREFIX = 'fenglin:answer';
+const DIFF_LABEL: Record<string, string> = { gentle: '温和', standard: '标准', high: '高压' };
 
 function draftKey(interviewId: number, turnId: number): string {
   return `${DRAFT_PREFIX}:${interviewId}:${turnId}`;
@@ -382,6 +383,14 @@ export function InterviewSession() {
             }
           />
         </div>
+        {session.interview.adaptive && (
+          <div className="row wrap gap-8 adaptive-row">
+            <Chip tone={session.interview.adaptive.effective === 'high' ? 'red' : session.interview.adaptive.effective === 'gentle' ? 'green' : 'blue'}>
+              自适应难度：{DIFF_LABEL[session.interview.adaptive.base]} → {DIFF_LABEL[session.interview.adaptive.effective]}
+            </Chip>
+            <span className="muted small">{session.interview.adaptive.reason}</span>
+          </div>
+        )}
       </header>
 
       <div className="round-track">
@@ -553,7 +562,7 @@ export function InterviewSession() {
                           speech.listening ? speech.stop() : speech.start();
                         }}
                       >
-                        {speech.listening ? '■ 停止录音' : '🎙 语音作答'}
+                        {speech.listening ? '■ 停止并统计' : '🎙 语音作答'}
                       </Button>
                     ) : (
                       <span className="speech-na" title="当前浏览器不支持 Web Speech API">
@@ -596,6 +605,12 @@ export function InterviewSession() {
                   </Callout>
                 )}
                 {speech.error && <Callout tone="warn">{speech.error}</Callout>}
+                {speech.stats && (
+                  <Callout tone="info">
+                    语速 {speech.stats.charsPerMinute} 字/分钟 · 停顿 {speech.stats.pauses} 次 · 口头语{' '}
+                    {speech.stats.fillers} 次（密度 {speech.stats.fillerRate}‰）· 只统计识别文本，不保存任何音频。
+                  </Callout>
+                )}
                 {skipping && (
                   <BusyProgress label="正在换一题" start={skipStart} note="会跳过当前题并生成下一题" />
                 )}

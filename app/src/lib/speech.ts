@@ -33,6 +33,16 @@ function getCtor(): SpeechCtor | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
+export interface SpeechStats {
+  durationSec: number;
+  chars: number;
+  charsPerMinute: number;
+  pauses: number;
+  fillers: number;
+  /** 口头语密度，千分比。 */
+  fillerRate: number;
+}
+
 export interface SpeechState {
   supported: boolean;
   listening: boolean;
@@ -40,9 +50,16 @@ export interface SpeechState {
   paused: boolean;
   interim: string;
   error: string | null;
+  stats: SpeechStats | null;
   start: () => void;
   stop: () => void;
   reset: () => void;
+}
+
+const FILLER_RE = /(嗯+|啊+|呃+|额+|然后|就是|那个|这个|其实|怎么说)/g;
+
+function spokenChars(text: string): number {
+  return (text.match(/[\u4e00-\u9fa5A-Za-z0-9]/g) || []).length;
 }
 
 /**
@@ -55,11 +72,17 @@ export function useSpeech(onFinal: (text: string) => void, lang: 'zh' | 'en' = '
   const [paused, setPaused] = useState(false);
   const [interim, setInterim] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [stats, setStats] = useState<SpeechStats | null>(null);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
   const manualStopRef = useRef(false);
   const erroredRef = useRef(false);
   const finalRef = useRef(onFinal);
   finalRef.current = onFinal;
+  const startAtRef = useRef(0);
+  const lastEventRef = useRef(0);
+  const charsRef = useRef(0);
+  const fillersRef = useRef(0);
+  const pauseRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -96,8 +119,14 @@ export function useSpeech(onFinal: (text: string) => void, lang: 'zh' | 'en' = '
         if (r.isFinal) finalText += r[0].transcript;
         else draft += r[0].transcript;
       }
+      const now = Date.now();
+      // 相邻识别结果间隔超过 1.5 秒，记一次停顿。
+      if (lastEventRef.current && now - lastEventRef.current > 1500) pauseRef.current += 1;
+      lastEventRef.current = now;
       setInterim(draft);
       if (finalText) {
+        charsRef.current += spokenChars(finalText);
+        fillersRef.current += (finalText.match(FILLER_RE) || []).length;
         setInterim('');
         finalRef.current(finalText);
       }
@@ -124,6 +153,12 @@ export function useSpeech(onFinal: (text: string) => void, lang: 'zh' | 'en' = '
     };
     manualStopRef.current = false;
     erroredRef.current = false;
+    startAtRef.current = Date.now();
+    lastEventRef.current = 0;
+    charsRef.current = 0;
+    fillersRef.current = 0;
+    pauseRef.current = 0;
+    setStats(null);
     setPaused(false);
     try {
       rec.start();
@@ -145,12 +180,23 @@ export function useSpeech(onFinal: (text: string) => void, lang: 'zh' | 'en' = '
       /* ignore */
     }
     setListening(false);
+    const durationSec = Math.max(1, Math.round((Date.now() - startAtRef.current) / 1000));
+    const chars = charsRef.current;
+    setStats({
+      durationSec,
+      chars,
+      charsPerMinute: Math.round((chars / durationSec) * 60),
+      pauses: pauseRef.current,
+      fillers: fillersRef.current,
+      fillerRate: chars ? Math.round((fillersRef.current / chars) * 1000) / 10 : 0,
+    });
   }, []);
 
   const reset = useCallback(() => {
     setError(null);
     setPaused(false);
+    setStats(null);
   }, []);
 
-  return { supported: !!ctor, listening, paused, interim, error, start, stop, reset };
+  return { supported: !!ctor, listening, paused, interim, error, stats, start, stop, reset };
 }

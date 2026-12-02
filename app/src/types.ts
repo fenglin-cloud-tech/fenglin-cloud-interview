@@ -423,6 +423,12 @@ export interface Session {
     language?: 'zh' | 'en';
     preset?: string;
     difficulty?: 'gentle' | 'standard' | 'high';
+    adaptive?: {
+      base: 'gentle' | 'standard' | 'high';
+      effective: 'gentle' | 'standard' | 'high';
+      avg: number | null;
+      reason: string;
+    };
     report: ReportResult | null;
     seed: string[] | {
       source: 'resume' | 'mixed' | 'common' | 'bank';
@@ -770,6 +776,54 @@ export interface HealthData {
     bankTotal: number;
     bankWeak: number;
   };
+}
+
+export interface CrossGapItem {
+  keyword: string;
+  jobs: number;
+  share: number;
+  covered: boolean;
+  priority: number;
+}
+
+export interface CrossGapData {
+  jobCount: number;
+  analysisCount: number;
+  items: CrossGapItem[];
+  top: CrossGapItem[];
+  direction: string;
+}
+
+export interface TimelineEvent {
+  id: string;
+  kind: 'application' | 'stage' | 'interview' | 'review' | 'offer';
+  date: string;
+  title: string;
+  detail: string;
+  score: number | null;
+}
+
+export interface TimelineData {
+  generatedAt: string;
+  events: TimelineEvent[];
+  scorePoints: { date: string; score: number; title: string }[];
+  summary: { applications: number; interviews: number; reviews: number; offers: number };
+}
+
+export interface ConsistencyIssue {
+  key: string;
+  type: string;
+  severity: 'warn' | 'error';
+  message: string;
+  action: 'fix' | 'ignore' | 'both';
+}
+
+export interface ConsistencyData {
+  items: ConsistencyIssue[];
+  total: number;
+  ignored: number;
+  errors: number;
+  warnings: number;
 }
 
 export interface RhythmWeek {

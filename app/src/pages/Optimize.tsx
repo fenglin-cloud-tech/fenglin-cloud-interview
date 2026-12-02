@@ -10,6 +10,7 @@ import { renderMarkdown } from '../lib/markdown';
 import { ExperiencePicker } from '../components/ExperiencePicker';
 import { ResumeCheckPanel } from '../components/ResumeCheckPanel';
 import { ResumeScanPanel } from '../components/ResumeScanPanel';
+import { CrossGapPanel } from '../components/CrossGapPanel';
 import {
   Button,
   BusyProgress,
@@ -697,6 +698,8 @@ export function Optimize() {
         jobTitle={jobTitle}
         missingKeywords={match?.missingKeywords || []}
       />
+
+      <CrossGapPanel />
 
       <Tabs
         value={tab}

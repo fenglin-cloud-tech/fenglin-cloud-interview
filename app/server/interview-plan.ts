@@ -154,6 +154,36 @@ export function effectiveMaxDepth(preset: PresetKey, difficulty: DifficultyKey):
   return Math.max(0, Math.min(4, def.maxDepth + delta));
 }
 
+/**
+ * 自适应难度：手动三档作为上下限，当前难度随最近作答质量浮动。
+ * 质量分高且有结构/数据支撑 → 升一档；空泛 → 退回更具体的场景。
+ */
+export function adaptDifficulty(
+  base: DifficultyKey,
+  recentScores: number[],
+  evidenceBonus = 0,
+): { effective: DifficultyKey; avg: number | null; reason: string } {
+  const order: DifficultyKey[] = ['gentle', 'standard', 'high'];
+  const baseIndex = order.indexOf(base);
+  const range: [number, number] = base === 'gentle' ? [0, 1] : base === 'high' ? [1, 2] : [0, 2];
+  if (!recentScores.length) {
+    return { effective: base, avg: null, reason: '还没有足够作答，先按手动难度' };
+  }
+  const avg = Math.round(
+    recentScores.reduce((sum, score) => sum + score, 0) / recentScores.length + evidenceBonus,
+  );
+  let next = baseIndex;
+  if (avg >= 82) next = Math.min(range[1], baseIndex + 1);
+  else if (avg < 55) next = Math.max(range[0], baseIndex - 1);
+  const reason =
+    next > baseIndex
+      ? `最近回答平均 ${avg} 分，自动加深一档追问`
+      : next < baseIndex
+        ? `最近回答平均 ${avg} 分，自动退回更具体的场景`
+        : `最近回答平均 ${avg} 分，维持当前难度`;
+  return { effective: order[next], avg, reason };
+}
+
 export function presetByKey(key: string | undefined): PresetDef {
   return PRESETS.find((p) => p.key === key) || PRESETS[0];
 }
