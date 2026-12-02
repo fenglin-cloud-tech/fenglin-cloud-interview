@@ -68,6 +68,186 @@ const STAGE_LABEL: Record<string, string> = {
   withdrawn: '自己放弃',
 };
 
+/* ── 求职健康度：五项评分 + 近四周趋势，只读既有表 ───────────── */
+
+const HEALTH_REPLY_STAGES = ['written', 'interview1', 'interview2', 'hr', 'offer', 'rejected'];
+const HEALTH_INTERVIEW_STAGES = ['interview1', 'interview2', 'hr', 'offer'];
+
+function weekStart(date: Date): Date {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  const offset = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - offset);
+  return d;
+}
+
+function clampScore(n: number): number {
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+reportsRouter.get('/stats/health', (_req, res) => {
+  const today = fmt(new Date());
+  const thirtyAgo = addDays(today, -29);
+
+  const applications = db
+    .prepare("SELECT id, applied_on, stage FROM application WHERE stage != 'withdrawn'")
+    .all() as { id: number; applied_on: string; stage: string }[];
+  const logs = db
+    .prepare('SELECT application_id, to_stage, changed_at FROM application_stage_log ORDER BY changed_at ASC, id ASC')
+    .all() as { application_id: number; to_stage: string; changed_at: string }[];
+  const logsOf = new Map<number, { to_stage: string; changed_at: string }[]>();
+  for (const log of logs) {
+    const list = logsOf.get(log.application_id) || [];
+    list.push({ to_stage: log.to_stage, changed_at: log.changed_at });
+    logsOf.set(log.application_id, list);
+  }
+
+  let replied = 0;
+  let interviewed = 0;
+  for (const app of applications) {
+    const own = logsOf.get(app.id) || [];
+    const reached = (stages: string[]) =>
+      stages.includes(app.stage) || own.some((log) => stages.includes(log.to_stage));
+    if (reached(HEALTH_REPLY_STAGES)) replied += 1;
+    if (reached(HEALTH_INTERVIEW_STAGES)) interviewed += 1;
+  }
+
+  const applications30d = db
+    .prepare("SELECT COUNT(*) AS n FROM application WHERE applied_on BETWEEN ? AND ? AND stage != 'withdrawn'")
+    .get(thirtyAgo, today) as { n: number };
+  const finishedInterviews = db
+    .prepare("SELECT COUNT(*) AS n FROM interview WHERE status = 'finished'")
+    .get() as { n: number };
+  const reviewCount = db.prepare('SELECT COUNT(*) AS n FROM review').get() as { n: number };
+  const bank = db.prepare('SELECT COUNT(*) AS total, SUM(weak) AS weak FROM bank_item').get() as {
+    total: number;
+    weak: number | null;
+  };
+  const bankTotal = bank.total;
+  const bankWeak = bank.weak || 0;
+
+  const totalApps = applications.length;
+  const volumeScore = clampScore((applications30d.n / 12) * 100);
+  const replyRate = totalApps ? clampScore((replied / totalApps) * 100) : 0;
+  const interviewRate = totalApps ? clampScore((interviewed / totalApps) * 100) : 0;
+  const reviewCoverage = finishedInterviews.n
+    ? clampScore((reviewCount.n / finishedInterviews.n) * 100)
+    : 0;
+  const bankMastery = bankTotal ? clampScore(((bankTotal - bankWeak) / bankTotal) * 100) : 0;
+
+  const scores = [
+    {
+      key: 'volume',
+      label: '投递量',
+      score: volumeScore,
+      detail: `近 30 天投递 ${applications30d.n} 条，目标 12 条`,
+    },
+    {
+      key: 'replyRate',
+      label: '回复率',
+      score: replyRate,
+      detail: `${replied}/${totalApps || 0} 条投递收到回复`,
+    },
+    {
+      key: 'interviewRate',
+      label: '面试转化',
+      score: interviewRate,
+      detail: `${interviewed}/${totalApps || 0} 条进入一面及以后`,
+    },
+    {
+      key: 'reviewCoverage',
+      label: '复盘覆盖率',
+      score: reviewCoverage,
+      detail: `${reviewCount.n} 条复盘 / ${finishedInterviews.n} 场完成面试`,
+    },
+    {
+      key: 'bankMastery',
+      label: '题库熟练度',
+      score: bankMastery,
+      detail: `${bankTotal - bankWeak}/${bankTotal || 0} 道未标记薄弱`,
+    },
+  ];
+  const overall = clampScore(
+    volumeScore * 0.15 + replyRate * 0.25 + interviewRate * 0.25 + reviewCoverage * 0.2 + bankMastery * 0.15,
+  );
+  const grade = overall >= 85 ? '状态很好' : overall >= 65 ? '稳步推进' : overall >= 45 ? '需要补课' : '先动起来';
+
+  const trend: {
+    label: string;
+    from: string;
+    to: string;
+    applications: number;
+    replies: number;
+    interviews: number;
+    reviews: number;
+    score: number;
+  }[] = [];
+  const thisWeekStart = weekStart(new Date());
+  for (let i = 3; i >= 0; i -= 1) {
+    const startDate = new Date(thisWeekStart);
+    startDate.setDate(startDate.getDate() - i * 7);
+    const endDate = new Date(startDate);
+    endDate.setDate(endDate.getDate() + 6);
+    const from = fmt(startDate);
+    const to = fmt(endDate > new Date() ? new Date() : endDate);
+    const appCount = db
+      .prepare("SELECT COUNT(*) AS n FROM application WHERE applied_on BETWEEN ? AND ? AND stage != 'withdrawn'")
+      .get(from, to) as { n: number };
+    const replyCount = db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM application_stage_log
+         WHERE to_stage IN ('written','interview1','interview2','hr','offer','rejected')
+           AND substr(changed_at, 1, 10) BETWEEN ? AND ?`,
+      )
+      .get(from, to) as { n: number };
+    const ivCount = db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM interview WHERE status = 'finished' AND substr(started_at, 1, 10) BETWEEN ? AND ?",
+      )
+      .get(from, to) as { n: number };
+    const rvCount = db
+      .prepare('SELECT COUNT(*) AS n FROM review WHERE substr(created_at, 1, 10) BETWEEN ? AND ?')
+      .get(from, to) as { n: number };
+    trend.push({
+      label: `${from.slice(5)}–${to.slice(5)}`,
+      from,
+      to,
+      applications: appCount.n,
+      replies: replyCount.n,
+      interviews: ivCount.n,
+      reviews: rvCount.n,
+      score: clampScore(appCount.n * 8 + replyCount.n * 12 + ivCount.n * 15 + rvCount.n * 8),
+    });
+  }
+
+  const suggestions: string[] = [];
+  if (volumeScore < 60) suggestions.push('投递量偏低：本周先补 3 条真实投递，再谈转化。');
+  if (replyRate < 40 && totalApps >= 3) suggestions.push('回复率偏低：优先跟进停滞投递，并针对性改写简历关键词。');
+  if (interviewRate < 30 && totalApps >= 3) suggestions.push('面试转化偏低：复盘最近一次被拒，确认是简历还是岗位匹配问题。');
+  if (finishedInterviews.n > reviewCount.n) suggestions.push('还有面试没复盘：每场面试至少写一条带改进点的复盘。');
+  if (bankTotal > 0 && bankMastery < 60) suggestions.push('题库薄弱项偏多：先用复习排程把标记薄弱的题过一轮。');
+  if (!suggestions.length) suggestions.push('五项指标都在健康区间，保持每周至少一次模拟面试和复盘。');
+
+  res.json({
+    generatedAt: new Date().toISOString(),
+    overall,
+    grade,
+    scores,
+    trend,
+    suggestions,
+    raw: {
+      applications: totalApps,
+      applications30d: applications30d.n,
+      replied,
+      interviewed,
+      finishedInterviews: finishedInterviews.n,
+      reviews: reviewCount.n,
+      bankTotal,
+      bankWeak,
+    },
+  });
+});
+
 reportsRouter.get('/reports/weekly', (req, res) => {
   const from = req.query.from ? parseDate(req.query.from) : defaultFrom();
   const to = req.query.to ? parseDate(req.query.to) : fmt(new Date());

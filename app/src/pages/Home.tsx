@@ -6,6 +6,7 @@ import { ROUND_LABEL, formatDateTime } from '../lib/format';
 import { openPrintView } from '../lib/download';
 import { Button, Card, Chip, EmptyState, ErrorState, Modal, PageHeader, PageSkeleton, Stat } from '../components/ui';
 import { GrowthPanel } from '../components/GrowthPanel';
+import { HealthPanel } from '../components/HealthPanel';
 import { dismissBackupReminder, getBackupReminder } from '../lib/backup-reminder';
 import { SHARE_PRIVACY_CONFIRM, buildDossierShareHtml, downloadShareHtml } from '../lib/share';
 import type { DemoStatus, GrowthStats, PlanData } from '../types';
@@ -320,6 +321,8 @@ export function Home() {
             <Stat label="题库沉淀" value={counts?.bank ?? 0} hint={`${counts?.weak ?? 0} 道标记为薄弱`} />
             <Stat label="复盘" value={counts?.reviews ?? 0} hint="可导出 Markdown / Word" />
           </div>
+
+          <HealthPanel />
 
           <div className="dossier-cta">
             <div className="dossier-cta-info">

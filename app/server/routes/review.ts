@@ -9,6 +9,59 @@ export const reviewRouter = Router();
 
 ensureJobColumn();
 
+/** 失败归因固定标签：复盘时勾选，用于统计频次、占比与改进优先级。 */
+export const FAILURE_TAGS = ['知识缺口', '表达不清', '岗位不匹配', '准备不足'] as const;
+export type FailureTag = (typeof FAILURE_TAGS)[number];
+
+const FAILURE_ADVICE: Record<FailureTag, string> = {
+  知识缺口: '先补高频概念，再做 2 道同主题题，最后用自己的话复述一遍边界。',
+  表达不清: '用「结论 → 背景 → 动作 → 结果」重写答案，控制在 90 秒内并录音回听。',
+  岗位不匹配: '对照 JD 关键词重排简历与自我介绍，优先讲最相关的两段经历。',
+  准备不足: '给每类高频题准备一版提纲，面试前 10 分钟只过关键词，不背整段。',
+};
+
+function splitTagList(raw: unknown): string[] {
+  return str(raw, 400)
+    .split(/[,，、|]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+reviewRouter.get('/reviews/attribution', (_req, res) => {
+  const rows = db.prepare('SELECT tags FROM review').all() as { tags: string }[];
+  const counts = new Map<FailureTag, number>(FAILURE_TAGS.map((t) => [t, 0]));
+  let tagged = 0;
+  let untagged = 0;
+  for (const row of rows) {
+    const hit = splitTagList(row.tags).filter((t): t is FailureTag => counts.has(t as FailureTag));
+    if (!hit.length) {
+      untagged += 1;
+      continue;
+    }
+    tagged += 1;
+    for (const tag of hit) counts.set(tag, (counts.get(tag) || 0) + 1);
+  }
+  const items = FAILURE_TAGS.map((tag) => {
+    const count = counts.get(tag) || 0;
+    return {
+      tag,
+      count,
+      share: tagged ? Math.round((count / tagged) * 100) : 0,
+      advice: FAILURE_ADVICE[tag],
+    };
+  }).sort((a, b) => b.count - a.count || FAILURE_TAGS.indexOf(a.tag) - FAILURE_TAGS.indexOf(b.tag));
+  const ranked = items.map((item, i) => ({ ...item, rank: i + 1 }));
+  const top = ranked.find((item) => item.count > 0) || null;
+  res.json({
+    total: rows.length,
+    tagged,
+    untagged,
+    items: ranked,
+    top: top ? { tag: top.tag, count: top.count, share: top.share, advice: top.advice, rank: top.rank } : null,
+    tags: [...FAILURE_TAGS],
+  });
+});
+
 /* ---------------- 记忆曲线复习排程 ---------------- */
 
 reviewRouter.get('/review-plan/today', (_req, res) => {

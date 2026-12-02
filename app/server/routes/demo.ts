@@ -372,6 +372,7 @@ const REVIEWS = [
     performance: '只答对了穿透，击穿和雪崩讲反了，面试官追问了两次。',
     improvement: '用「是否存在 / 是否热点 / 是否同时过期」三个判断分开记，每个配一个项目里的处理方案，下次先给结论再展开。',
     rating: 2,
+    tags: '知识缺口,表达不清,示例-复盘',
   },
   {
     daysAgo: 5,
@@ -380,6 +381,7 @@ const REVIEWS = [
     performance: '被问到数据怎么来的，只说了「压测过」，没有说清压测方式和样本量。',
     improvement: '给每个数字补一行来源：压测脚本、样本量、统计口径（P95 / 平均值），回答时主动交代。',
     rating: 3,
+    tags: '准备不足,示例-复盘',
   },
   {
     daysAgo: 2,
@@ -388,6 +390,7 @@ const REVIEWS = [
     performance: '开场铺垫太长，面试官提醒「直接说最相关的经历」。',
     improvement: '固定开场模板：一句结论 + 一段最相关经历 + 一个可验证数字 + 一句岗位匹配。',
     rating: 4,
+    tags: '表达不清,岗位不匹配,示例-复盘',
   },
 ];
 
@@ -517,7 +520,7 @@ demoRouter.post('/demo/load', (_req, res) => {
         .prepare(
           'INSERT INTO review (interview_id, bank_id, job_id, question, my_answer, performance, improvement, rating, tags, created_at) VALUES (NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
-        .run(jobId, r.question, r.answer, r.performance, r.improvement, r.rating, '示例-复盘,缓存,表达', iso(r.daysAgo));
+        .run(jobId, r.question, r.answer, r.performance, r.improvement, r.rating, r.tags, iso(r.daysAgo));
       reviewIds.push(row.lastInsertRowid);
       mark('review', row.lastInsertRowid, stamp);
     });
@@ -543,6 +546,16 @@ demoRouter.post('/demo/load', (_req, res) => {
         channel: '招聘平台',
         note: '示例-已完成笔试，等待结果；岗位偏 SQL 与数据链路。',
         links: reviewIds.slice(0, 1).map((id) => ({ kind: 'review' as const, id })),
+      },
+      {
+        company: '示例-晨星科技',
+        title: 'Java 后端开发实习生',
+        jobId: null,
+        appliedOn: new Date(now.getTime() - 12 * 86400000).toISOString().slice(0, 10),
+        stage: 'applied',
+        channel: '招聘平台',
+        note: '示例-投递 12 天暂无回复，适合进入停滞预警与今日跟进清单。',
+        links: [],
       },
       {
         company: '示例-远山科技',

@@ -134,11 +134,73 @@ function buildCandidates(from: string, to: string): Candidate[] {
   return list;
 }
 
+/** 把最近一次 JD 匹配诊断的缺口拆成可执行任务：补概念、做题、模拟面试。 */
+function gapPlan(): { kind: string; title: string }[] {
+  const row = db
+    .prepare('SELECT result_json FROM jd_analysis ORDER BY id DESC LIMIT 1')
+    .get() as { result_json: string } | undefined;
+  if (!row) return [];
+  const result = parseJson<{ missingKeywords?: string[]; actions?: string[] }>(row.result_json, {});
+  const missing = (result.missingKeywords || []).map((s) => String(s || '').trim()).filter(Boolean).slice(0, 3);
+  const actions = (result.actions || []).map((s) => String(s || '').trim()).filter(Boolean).slice(0, 1);
+  const tasks: { kind: string; title: string }[] = [];
+  missing.slice(0, 2).forEach((k) => tasks.push({ kind: 'gap_concept', title: `补概念：${k.slice(0, 40)}` }));
+  if (actions[0]) tasks.push({ kind: 'gap_action', title: `补缺口：${actions[0].slice(0, 60)}` });
+  if (missing[0]) tasks.push({ kind: 'gap_question', title: `做 2 道题：围绕「${missing[0].slice(0, 24)}」` });
+  if (missing.length) tasks.push({ kind: 'gap_mock', title: `模拟面试：重点验证「${missing.slice(0, 2).join('、')}」` });
+  return tasks;
+}
+
+/**
+ * 缺口任务单独补齐：即使今天已有计划，也把最新 JD 缺口写进 7 天计划。
+ * 每天最多 3 条常规任务，缺口任务允许占用第 4 个位置，避免被旧计划挤掉。
+ */
+function insertGapTasks(from: string, to: string): number {
+  const tasks = gapPlan();
+  if (!tasks.length) return 0;
+  const days = Array.from({ length: DAYS }, (_, i) => addDays(from, i));
+  const existing = db
+    .prepare('SELECT plan_date, title FROM training_task WHERE plan_date >= ? AND plan_date <= ?')
+    .all(from, to) as { plan_date: string; title: string }[];
+  const seen = new Set(existing.map((t) => t.title));
+  const perDay = new Map<string, number>();
+  for (const t of existing) perDay.set(t.plan_date, (perDay.get(t.plan_date) || 0) + 1);
+  const insert = db.prepare(
+    'INSERT INTO training_task (plan_date, kind, ref_id, title, status, done_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
+  );
+  let created = 0;
+  for (const task of tasks) {
+    if (seen.has(task.title)) continue;
+    let target: string | null = null;
+    for (const day of days) {
+      if ((perDay.get(day) || 0) < MAX_PER_DAY) {
+        target = day;
+        break;
+      }
+    }
+    if (!target) {
+      for (const day of days) {
+        if ((perDay.get(day) || 0) < MAX_PER_DAY + 1) {
+          target = day;
+          break;
+        }
+      }
+    }
+    if (!target) break;
+    insert.run(target, `${PLAN_KIND_PREFIX}${task.kind}`, null, task.title, 'todo', nowIso());
+    seen.add(task.title);
+    perDay.set(target, (perDay.get(target) || 0) + 1);
+    created += 1;
+  }
+  return created;
+}
+
 /**
  * 生成 7 天计划。
  *
  * - 默认只在「今天还没有计划任务」时生成，避免反复刷新页面不断追加；
- * - refresh=true 用于报告生成后，允许补入新报告带来的任务，但仍按天去重并限制每天 3 条。
+ * - refresh=true 用于报告生成后，允许补入新报告带来的任务，但仍按天去重并限制每天 3 条；
+ * - 无论走哪条分支，都会补齐最近一次 JD 诊断带来的缺口任务。
  */
 export function ensurePlan(opts: { refresh?: boolean } = {}): { created: number } {
   const today = localDate(0);
@@ -147,7 +209,7 @@ export function ensurePlan(opts: { refresh?: boolean } = {}): { created: number 
     const n = db
       .prepare("SELECT COUNT(*) AS n FROM training_task WHERE plan_date >= ? AND plan_date <= ? AND kind LIKE 'plan:%' AND plan_date = ?")
       .get(today, to, today) as { n: number };
-    if (n.n > 0) return { created: 0 };
+    if (n.n > 0) return { created: insertGapTasks(today, to) };
   }
 
   const existing = db
@@ -227,6 +289,7 @@ export function ensurePlan(opts: { refresh?: boolean } = {}): { created: number 
     });
   }
 
+  created += insertGapTasks(today, to);
   return { created };
 }
 

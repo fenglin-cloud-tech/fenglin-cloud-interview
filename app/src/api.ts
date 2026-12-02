@@ -39,6 +39,9 @@ import type {
   ReviewResultRecord,
   PlanData,
   WeeklyReport,
+  ReviewAttribution,
+  ApplicationStagnation,
+  HealthData,
 } from './types';
 import { recordBackupWrite } from './lib/backup-reminder';
 
@@ -205,6 +208,7 @@ export const api = {
     }>('/dashboard'),
 
   growth: () => request<GrowthStats>('/stats/growth'),
+  healthStats: () => request<HealthData>('/stats/health'),
   dossier: () => request<Dossier>('/dossier'),
   exportBackup: async () => {
     const res = await fetch('/api/backup/export');
@@ -349,6 +353,7 @@ export const api = {
   ) => put<{ job: Job }>(`/jobs/${id}`, body),
   deleteJob: (id: number) => del<{ ok: boolean }>(`/jobs/${id}`),
   applications: () => request<{ applications: ApplicationRecord[] }>('/applications'),
+  applicationStagnation: () => request<ApplicationStagnation>('/applications/stagnation'),
   applicationCalendar: (from: string, to: string) =>
     request<ApplicationCalendar>(`/applications/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
   applicationDetail: (id: number) =>
@@ -619,6 +624,7 @@ export const api = {
     },
   ) => put<{ review: ReviewItem }>(`/reviews/${id}`, body),
   deleteReview: (id: number) => del<{ ok: boolean }>(`/reviews/${id}`),
+  reviewAttribution: () => request<ReviewAttribution>('/reviews/attribution'),
   exportReviews: () => request<{ markdown: string; count: number }>('/reviews/export'),
   reviewFromInterview: (id: number, includeFollowups = false) =>
     post<{ created: number }>(`/reviews/from-interview/${id}`, { includeFollowups }),

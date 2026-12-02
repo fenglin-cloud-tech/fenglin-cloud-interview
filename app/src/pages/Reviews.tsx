@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../api';
 import { useApp } from '../state';
-import type { ReviewItem } from '../types';
+import type { ReviewAttribution, ReviewItem } from '../types';
 import { formatDateTime } from '../lib/format';
 import { downloadFrom, downloadText, openPrintView, slugDate } from '../lib/download';
 import {
@@ -15,9 +15,18 @@ import {
   Modal,
   PageHeader,
   PageSkeleton,
+  Progress,
 } from '../components/ui';
 
 const emptyForm = { question: '', myAnswer: '', performance: '', improvement: '', rating: 3, tags: '' };
+const FAILURE_TAGS = ['知识缺口', '表达不清', '岗位不匹配', '准备不足'];
+
+function splitTags(raw: string): string[] {
+  return raw
+    .split(/[,，、|]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 export function Reviews() {
   const { jobs, activeJob, toast } = useApp();
@@ -38,12 +47,17 @@ export function Reviews() {
   const [saving, setSaving] = useState(false);
   const [coaching, setCoaching] = useState(false);
   const [confirmDel, setConfirmDel] = useState<ReviewItem | null>(null);
+  const [attribution, setAttribution] = useState<ReviewAttribution | null>(null);
 
   const load = (cursor?: number | null) => {
     const appending = !!cursor;
     if (appending) setLoadingMore(true);
     else setLoading(true);
     setError(null);
+    api
+      .reviewAttribution()
+      .then(setAttribution)
+      .catch(() => setAttribution(null));
     api
       .reviews({
         q: q || undefined,
@@ -84,6 +98,15 @@ export function Reviews() {
     });
     setEditing(r);
     setOpen(true);
+  };
+
+  const toggleFixedTag = (tag: string) => {
+    setForm((f) => {
+      const set = new Set(splitTags(f.tags));
+      if (set.has(tag)) set.delete(tag);
+      else set.add(tag);
+      return { ...f, tags: [...set].join('、') };
+    });
   };
 
   const save = async () => {
@@ -211,6 +234,48 @@ export function Reviews() {
           </>
         }
       />
+
+      {attribution && attribution.total > 0 && (
+        <Card
+          className="attribution-card"
+          title="失败归因"
+          subtitle={
+            attribution.tagged
+              ? `已标注 ${attribution.tagged} 条复盘，另有 ${attribution.untagged} 条还没打归因标签`
+              : `已有 ${attribution.total} 条复盘，勾选固定标签后会自动统计`
+          }
+        >
+          {attribution.tagged ? (
+            <>
+              <div className="attribution-list">
+                {attribution.items.map((item) => (
+                  <div className="attribution-row" key={item.tag}>
+                    <span className="attribution-rank">{item.rank}</span>
+                    <div className="attribution-main">
+                      <div className="row between wrap gap-8">
+                        <strong>{item.tag}</strong>
+                        <span className="muted small">
+                          {item.count} 次 · 占已标注 {item.share}%
+                        </span>
+                      </div>
+                      <Progress value={item.share} />
+                      <p className="muted small">{item.advice}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {attribution.top && (
+                <Callout tone="warn">
+                  改进优先级：先处理「{attribution.top.tag}」（{attribution.top.count} 次，占 {attribution.top.share}%）。
+                  {attribution.top.advice}
+                </Callout>
+              )}
+            </>
+          ) : (
+            <p className="muted small">编辑任意一条复盘，勾选「知识缺口 / 表达不清 / 岗位不匹配 / 准备不足」，这里就会按频次和占比给出改进优先级。</p>
+          )}
+        </Card>
+      )}
 
       <Card className="filter-card">
         <div className="row gap-8 wrap">
@@ -440,6 +505,21 @@ export function Reviews() {
             value={form.improvement}
             onChange={(e) => setForm((f) => ({ ...f, improvement: e.target.value }))}
           />
+        </Field>
+        <Field label="失败归因" hint="固定标签会进入失败归因统计；可多选，也可以继续在下面补自由标签">
+          <div className="tag-toggle-row">
+            {FAILURE_TAGS.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className={`tag-toggle ${splitTags(form.tags).includes(tag) ? 'on' : ''}`}
+                aria-pressed={splitTags(form.tags).includes(tag)}
+                onClick={() => toggleFixedTag(tag)}
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
         </Field>
         <div className="row between wrap gap-8">
           <Field label="标签" hint="用「、」分隔，例如：STAR、量化、项目细节">

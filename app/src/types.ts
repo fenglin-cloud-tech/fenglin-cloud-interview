@@ -692,6 +692,84 @@ export interface GrowthStats {
   generatedAt: string;
 }
 
+export interface FailureTagStat {
+  tag: string;
+  count: number;
+  share: number;
+  advice: string;
+  rank: number;
+}
+
+export interface ReviewAttribution {
+  total: number;
+  tagged: number;
+  untagged: number;
+  items: FailureTagStat[];
+  top: FailureTagStat | null;
+  tags: string[];
+}
+
+export interface StagnationItem {
+  id: number;
+  company: string;
+  title: string;
+  stage: ApplicationStage;
+  appliedOn: string;
+  daysSinceApplied: number;
+  lastChangeAt: string;
+  daysSinceChange: number;
+  replied: boolean;
+  reason: string | null;
+  nextActionAt: string | null;
+  nextActionNote: string;
+}
+
+export interface ApplicationStagnation {
+  today: string;
+  active: number;
+  needFollowUp: number;
+  noReply: number;
+  todayItems: StagnationItem[];
+  items: StagnationItem[];
+}
+
+export interface HealthScore {
+  key: string;
+  label: string;
+  score: number;
+  detail: string;
+}
+
+export interface HealthTrendWeek {
+  label: string;
+  from: string;
+  to: string;
+  applications: number;
+  replies: number;
+  interviews: number;
+  reviews: number;
+  score: number;
+}
+
+export interface HealthData {
+  generatedAt: string;
+  overall: number;
+  grade: string;
+  scores: HealthScore[];
+  trend: HealthTrendWeek[];
+  suggestions: string[];
+  raw: {
+    applications: number;
+    applications30d: number;
+    replied: number;
+    interviewed: number;
+    finishedInterviews: number;
+    reviews: number;
+    bankTotal: number;
+    bankWeak: number;
+  };
+}
+
 export interface DemoStatus {
   present: boolean;
   total: number;

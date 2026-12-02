@@ -16,7 +16,7 @@ import { experienceSnippet } from './experiences.js';
  */
 export const pitchRouter = Router();
 
-const DURATIONS = [60, 90, 120];
+const DURATIONS = [30, 60, 120];
 
 function resolveContext(resumeId: number | null, jobId: number | null) {
   const resume = (resumeId
@@ -62,19 +62,20 @@ function localPitch(params: {
 
   return {
     versions: DURATIONS.map((duration) => {
+      // 三版共用同一组事实：30 秒只留结论与最相关经历，60 秒加结果，120 秒再展开动机。
       const text =
-        duration === 60
+        duration === 30
           ? `${opening}${relevance}${closing}`
-          : duration === 90
+          : duration === 60
             ? `${opening}${relevance}${result}${closing}`
             : `${opening}${relevance}${result}${second ? `${second}。` : ''}${why}${closing}`;
       return {
         duration,
         text,
         outline:
-          duration === 60
+          duration === 30
             ? ['我是谁', '最相关的一段经历', '收尾']
-            : duration === 90
+            : duration === 60
               ? ['我是谁', '相关经历', '结果', '收尾']
               : ['我是谁', '相关经历', '结果', '为什么投', '收尾'],
         tips: ['模型不可用，本版由本地模板拼装，请按真实经历补充细节', '朗读时在经历与结果之间停顿半秒'],

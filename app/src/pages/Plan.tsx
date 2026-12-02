@@ -20,6 +20,9 @@ function taskTarget(task: TrainingTask): string {
   const kind = task.kind.replace(/^plan:/, '');
   if (kind === 'followup') return '/applications';
   if (kind === 'review') return '/bank';
+  if (kind === 'gap_concept' || kind === 'gap_action') return '/optimize';
+  if (kind === 'gap_question') return '/bank';
+  if (kind === 'gap_mock') return '/interviews';
   if (kind === 'starter') {
     if (/简历/.test(task.title)) return '/resumes';
     if (/岗位|JD/.test(task.title)) return '/jobs';
@@ -41,6 +44,7 @@ function taskActionLabel(task: TrainingTask): string {
   if (target === '/bank') return '去复习';
   if (target === '/reviews') return '去复盘';
   if (target === '/interviews') return '去练习';
+  if (target === '/optimize') return '去补缺口';
   return '去看看';
 }
 
@@ -127,6 +131,12 @@ export function Plan() {
 
           {today && today.tasks.length === 0 && (
             <Callout tone="info">今天没有安排任务，可以先去完成一场模拟面试，系统会自动补充薄弱项练习。</Callout>
+          )}
+
+          {data.days.some((day) => day.tasks.some((task) => task.kind.includes('gap_'))) && (
+            <Callout tone="info">
+              缺口补强任务来自最近一次 JD 匹配诊断：先补概念，再做对应题，最后用一次模拟面试验证，三件事都排进了这 7 天。
+            </Callout>
           )}
 
           <div className="plan-days">

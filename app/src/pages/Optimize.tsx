@@ -9,6 +9,7 @@ import { formatDateTime } from '../lib/format';
 import { renderMarkdown } from '../lib/markdown';
 import { ExperiencePicker } from '../components/ExperiencePicker';
 import { ResumeCheckPanel } from '../components/ResumeCheckPanel';
+import { ResumeScanPanel } from '../components/ResumeScanPanel';
 import {
   Button,
   BusyProgress,
@@ -689,6 +690,13 @@ export function Optimize() {
           </div>
         </div>
       </Card>
+
+      <ResumeScanPanel
+        resumeText={resumeText}
+        jd={jd}
+        jobTitle={jobTitle}
+        missingKeywords={match?.missingKeywords || []}
+      />
 
       <Tabs
         value={tab}

@@ -11,6 +11,7 @@ import type {
   ApplicationCalendarEvent,
   ApplicationRecord,
   ApplicationStage,
+  ApplicationStagnation,
 } from '../types';
 
 const STAGES: { key: ApplicationStage; label: string; tone: 'default' | 'red' | 'green' | 'amber' | 'ink' | 'blue' }[] = [
@@ -122,10 +123,15 @@ export function Applications() {
   });
   const [calendar, setCalendar] = useState<ApplicationCalendar | null>(null);
   const [calendarLoading, setCalendarLoading] = useState(false);
+  const [stagnation, setStagnation] = useState<ApplicationStagnation | null>(null);
   const monthInitialized = useRef(false);
 
   const load = async () => {
     setLoading(true);
+    api
+      .applicationStagnation()
+      .then(setStagnation)
+      .catch(() => setStagnation(null));
     try {
       const r = await api.applications();
       setApps(r.applications);
@@ -466,6 +472,34 @@ export function Applications() {
             ))}
           </div>
         </div>
+      )}
+
+      {stagnation && stagnation.todayItems.length > 0 && (
+        <Card
+          className="stagnation-card"
+          title={`投递停滞预警 · 今天该跟进 ${stagnation.todayItems.length} 条`}
+          subtitle={`进行中 ${stagnation.active} 条，未回复 ${stagnation.noReply} 条；按投递天数、当前阶段、是否有回复排序`}
+        >
+          <ul className="stagnation-list">
+            {stagnation.todayItems.map((item) => (
+              <li key={item.id}>
+                <button type="button" className="stagnation-main" onClick={() => void loadDetail(item.id)}>
+                  <strong>
+                    {item.company} · {item.title}
+                  </strong>
+                  <span className="stagnation-meta">
+                    <Chip tone={item.replied ? 'blue' : 'amber'}>{STAGE_MAP[item.stage].label}</Chip>
+                    <span>已投 {item.daysSinceApplied} 天</span>
+                    <span>{item.replied ? '有回复' : '未回复'}</span>
+                    {item.reason && <span className="stagnation-reason">{item.reason}</span>}
+                  </span>
+                </button>
+                <span className="muted small">{item.nextActionAt ? `计划 ${item.nextActionAt}` : '未设跟进日期'}</span>
+              </li>
+            ))}
+          </ul>
+          <Callout tone="info">先跟投递最久、且还没有回复的岗位；推进阶段后记得更新看板，避免清单越积越多。</Callout>
+        </Card>
       )}
         </>
       )}

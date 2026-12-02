@@ -36,7 +36,7 @@ function clockText(sec: number): string {
   return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`;
 }
 
-/** MOD-02：自我介绍 60 / 90 / 120 秒三版，可朗读、可计时、草稿存 localStorage。 */
+/** MOD-02：自我介绍 30 秒 / 1 分钟 / 2 分钟三版，可朗读、可计时、草稿存 localStorage。 */
 export function Pitch() {
   const { resumes, jobs, activeResume, activeJob, toast } = useApp();
   const tts = useTts();
@@ -151,6 +151,24 @@ export function Pitch() {
 
   const text = selected ? texts[String(selected.duration)] ?? selected.text : '';
 
+  /** 三版一致性：短版里出现的数字必须能在 2 分钟版找到，避免三版背串。 */
+  const consistency = useMemo(() => {
+    if (!result) return null;
+    const factRe = /\d+(?:\.\d+)?\s*(?:%|％|秒|毫秒|ms|s|万|千|个|次|人|天|年|个月|倍|QPS|TPS)?/gi;
+    const factsOf = (value: string) => new Set((value.match(factRe) || []).map((x) => x.replace(/\s/g, '').toLowerCase()));
+    const textOf = (duration: number) =>
+      texts[String(duration)] ?? result.versions.find((v) => v.duration === duration)?.text ?? '';
+    const longFacts = factsOf(textOf(120));
+    const issues = result.versions
+      .filter((v) => v.duration < 120)
+      .flatMap((v) =>
+        [...factsOf(textOf(v.duration))]
+          .filter((fact) => !longFacts.has(fact))
+          .map((fact) => ({ duration: v.duration, fact })),
+      );
+    return { longFacts: [...longFacts], issues };
+  }, [result, texts]);
+
   const togglePractice = () => {
     if (!selected) return;
     if (practice) {
@@ -188,7 +206,7 @@ export function Pitch() {
   if (!resumes.length) {
     return (
       <div className="page">
-        <PageHeader eyebrow="模块 2 · 自我介绍" title="自我介绍与背稿卡" desc="先生成或导入一份简历，再来生成 60/90/120 秒三版。" />
+        <PageHeader eyebrow="模块 2 · 自我介绍" title="自我介绍与背稿卡" desc="先生成或导入一份简历，再来生成 30 秒 / 1 分钟 / 2 分钟三版。" />
         <Card>
           <p className="muted">还没有简历。可以先去「模板库」生成初稿，或在「我的简历」粘贴文本。</p>
         </Card>
@@ -201,7 +219,7 @@ export function Pitch() {
       <PageHeader
         eyebrow="模块 2 · 自我介绍"
         title="自我介绍与背稿卡"
-        desc="读取当前简历、目标岗位与 STAR 素材，生成 60 / 90 / 120 秒三版。可逐版修改、朗读、计时，草稿只保存在本机。"
+        desc="读取当前简历、目标岗位与 STAR 素材，生成 30 秒 / 1 分钟 / 2 分钟三版。可逐版修改、朗读、计时，草稿只保存在本机。"
       />
 
       <Card title="生成设置" subtitle="素材来自简历、目标岗位与经历素材库；缺少事实时会保留「待补充」占位">
@@ -248,7 +266,7 @@ export function Pitch() {
 
       {!result && !generating && (
         <Card>
-          <p className="muted">点击「生成三版自我介绍」，会按 60 / 90 / 120 秒分别组织内容；生成后可逐版修改并朗读计时。</p>
+          <p className="muted">点击「生成三版自我介绍」，会按 30 秒 / 1 分钟 / 2 分钟分别组织内容；三版共用同一组事实，生成后可逐版修改并朗读计时。</p>
         </Card>
       )}
 
@@ -263,6 +281,34 @@ export function Pitch() {
             }}
             tabs={result.versions.map((v) => ({ key: String(v.duration), label: `${v.duration} 秒` }))}
           />
+
+          {consistency && (
+            <Card
+              title="三版一致性"
+              subtitle="短版是 2 分钟版的压缩，出现的数字与事实必须能在长版找到"
+              extra={
+                <Chip tone={consistency.issues.length ? 'amber' : 'green'}>
+                  {consistency.issues.length ? `${consistency.issues.length} 处对不上` : '三版对得上'}
+                </Chip>
+              }
+            >
+              {consistency.issues.length ? (
+                <ul className="consistency-list">
+                  {consistency.issues.map((item) => (
+                    <li key={`${item.duration}-${item.fact}`}>
+                      {item.duration} 秒版里的「{item.fact}」没有在 2 分钟版出现，请统一说法或补进长版。
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted small">
+                  {consistency.longFacts.length
+                    ? `已核对 ${consistency.longFacts.length} 个数字/事实（${consistency.longFacts.slice(0, 6).join('、')}${consistency.longFacts.length > 6 ? ' 等' : ''}），短版没有出现长版之外的数字。`
+                    : '三版都没有数字型事实，建议在 60 秒和 120 秒版各补一个可验证结果。'}
+                </p>
+              )}
+            </Card>
+          )}
 
           <Card
             title={`${selected.duration} 秒版`}

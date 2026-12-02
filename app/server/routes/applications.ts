@@ -683,6 +683,107 @@ applicationsRouter.get('/applications/analytics', (req, res) => {
   });
 });
 
+/** 投递停滞预警：按投递天数、当前阶段、是否有回复排序，列出今天该跟进的清单。 */
+const STAGE_WEIGHT: Record<Stage, number> = {
+  applied: 0,
+  written: 1,
+  interview1: 2,
+  interview2: 3,
+  hr: 4,
+  offer: 5,
+  rejected: 5,
+  withdrawn: 5,
+};
+const REPLY_STAGE_SET = new Set<string>(REPLY_STAGES);
+
+function localDay(date: Date): string {
+  return date.toLocaleDateString('sv-SE');
+}
+
+function dayDiff(fromDate: string, toDate: string): number {
+  const a = Date.parse(`${fromDate.slice(0, 10)}T00:00:00Z`);
+  const b = Date.parse(`${toDate.slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  return Math.max(0, Math.round((b - a) / 86_400_000));
+}
+
+applicationsRouter.get('/applications/stagnation', (_req, res) => {
+  const today = localDay(new Date());
+  const rows = db
+    .prepare(
+      `SELECT id, company, title, applied_on, stage, next_action_at, next_action_note, updated_at
+       FROM application
+       WHERE stage NOT IN ('offer', 'rejected', 'withdrawn')
+       ORDER BY applied_on ASC, id ASC`,
+    )
+    .all() as {
+    id: number;
+    company: string;
+    title: string;
+    applied_on: string;
+    stage: Stage;
+    next_action_at: string | null;
+    next_action_note: string;
+    updated_at: string;
+  }[];
+  const logs = db
+    .prepare('SELECT application_id, to_stage, changed_at FROM application_stage_log ORDER BY changed_at ASC, id ASC')
+    .all() as { application_id: number; to_stage: Stage; changed_at: string }[];
+  const logsOf = new Map<number, { to_stage: Stage; changed_at: string }[]>();
+  for (const log of logs) {
+    const list = logsOf.get(log.application_id) || [];
+    list.push({ to_stage: log.to_stage, changed_at: log.changed_at });
+    logsOf.set(log.application_id, list);
+  }
+
+  const items = rows.map((row) => {
+    const own = logsOf.get(row.id) || [];
+    const replied = row.stage !== 'applied' || own.some((l) => REPLY_STAGE_SET.has(l.to_stage));
+    const daysSinceApplied = dayDiff(row.applied_on, today);
+    const lastChangeAt = own.length ? own[own.length - 1].changed_at : row.updated_at || row.applied_on;
+    const daysSinceChange = dayDiff(lastChangeAt, today);
+    let reason: string | null = null;
+    if (row.next_action_at && row.next_action_at <= today) {
+      reason = '跟进日期已到';
+    } else if (!replied && daysSinceApplied >= 7) {
+      reason = `投递 ${daysSinceApplied} 天未回复`;
+    } else if (replied && daysSinceChange >= 14) {
+      reason = `${daysSinceChange} 天没有阶段推进`;
+    }
+    return {
+      id: row.id,
+      company: row.company,
+      title: row.title,
+      stage: row.stage,
+      appliedOn: row.applied_on,
+      daysSinceApplied,
+      lastChangeAt,
+      daysSinceChange,
+      replied,
+      reason,
+      nextActionAt: row.next_action_at || null,
+      nextActionNote: row.next_action_note || '',
+    };
+  });
+
+  items.sort(
+    (a, b) =>
+      Number(!!b.reason) - Number(!!a.reason) ||
+      b.daysSinceApplied - a.daysSinceApplied ||
+      Number(a.replied) - Number(b.replied) ||
+      STAGE_WEIGHT[b.stage] - STAGE_WEIGHT[a.stage],
+  );
+  const todayItems = items.filter((item) => !!item.reason);
+  res.json({
+    today,
+    active: items.length,
+    needFollowUp: todayItems.length,
+    noReply: items.filter((item) => !item.replied).length,
+    todayItems,
+    items,
+  });
+});
+
 applicationsRouter.get(
   '/applications/:id',
   ah(async (req, res) => {
